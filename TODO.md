@@ -491,9 +491,13 @@ In implementation order. Each step is one commit per repo and leaves Platform ru
 - [x] Remove the dead `from pandas.io.pytables import Table` in `plots_panel_config.py`, so pandas is not a direct dependency.
 - [x] `constants.PLATFORM_MAJOR` stays until P10 reads the version from the package metadata, rather than being parsed out of `pyproject.toml` in between.
 
-*Step 2 — `pip install` fails on purpose*
-- [ ] `build_backend/guard.py` and `[build-system]` (`requires = ["hatchling"]`, `build-backend = "guard"`, `backend-path = ["build_backend"]`). It refuses every build until P10.
-- [ ] Check once by hand that `pip install .` and `uv build` fail with the message and that `uv sync` still works.
+*Step 2 — `pip install` fails on purpose* (done)
+- [x] `build_backend/guard.py` and `[build-system]` (`requires = []`, `build-backend = "guard"`, `backend-path = ["build_backend"]`). It refuses every PEP 517 and PEP 660 build until P10.
+  - Nothing is downloaded before refusing; P10 adds `hatchling` to `requires` for editable builds.
+- [x] Checked by hand:
+  - `pip install <repo>` from a fresh environment fails with the message and installs nothing;
+  - `uv build` fails with the message and builds nothing;
+  - `uv lock` and `uv sync` are unchanged.
 
 *Step 3 — the MEDUSA launcher (`medusa-platform-exe` repo, mirror X1–X2)*
 - [ ] **Spike first** (in `.venv`, on this PC), confirming that:
@@ -600,7 +604,7 @@ Platform is a desktop application, not a public API, so it gets **tests for key 
 
 - [ ] `git mv` the modules into `src/medusa_platform/` and rewrite the imports. Add `__main__.py` with `main()`.
 - [ ] Turn P5's non-package project into the package. The MEDUSA launcher switches from `src\main.py` to `-m medusa_platform` (P5 step 3); there is no `[project.gui-scripts]` entry.
-- [ ] `build_backend/guard.py` passes editable builds to hatchling (`build_editable`, `get_requires_for_build_editable`, `prepare_metadata_for_build_editable`); wheel and sdist builds stay refused.
+- [ ] `build_backend/guard.py` passes editable builds to hatchling (`build_editable`, `get_requires_for_build_editable`, `prepare_metadata_for_build_editable`), and `[build-system] requires` gains `hatchling`. Wheel and sdist builds stay refused.
   - Spike first: `uv lock`, `uv sync` and the installer's `uv sync --frozen` must all work through it.
 - [ ] At startup, refuse to run, with an error dialog, unless the code is in `src\` next to `pyproject.toml` (P1).
 - [ ] Re-implement `paths.resource()` with `importlib.resources`. P1 step 2 already routes every `.ui`, image and CSS path through it.

@@ -1,3 +1,11 @@
+[build-system]
+# Refuses every build, so `pip install` fails with a clear message: Platform
+# is installed by the MEDUSA installer or run in developer mode (README.md).
+# TODO P10: requires hatchling, and editable builds go through to it.
+requires = []
+build-backend = "guard"
+backend-path = ["build_backend"]
+
 [project]
 name = "medusa-platform"
 version = "2027.0.0.dev0"
