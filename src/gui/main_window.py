@@ -7,12 +7,14 @@ import datetime
 import sys
 
 # EXTERNAL MODULES
+from PySide6.QtCore import QByteArray
 from PySide6.QtGui import *
 
 # MEDUSA
 import resources, exceptions, accounts_manager, app_manager
 import updates_manager
 import paths
+import config_store
 import utils
 from gui import gui_utils as gu
 from acquisition import lsl_utils
@@ -78,8 +80,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
         # ============================ GUI CONFIG ============================ #
         # Load gui config, set layout and theme
-        self.screen_size = None
-        self.display_size = None
         self.theme_colors = None
         self.gui_config = None
         self.setupUi(self)
@@ -163,75 +163,43 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Add to main window
         self.setCentralWidget(self.splitter)
 
+    @staticmethod
+    def default_gui_config():
+        return {
+            # Size, position, screen and maximized state of the main window,
+            # as saved by QMainWindow.saveGeometry() (base64). None: default
+            'window_geometry': None,
+            'splitter_ratio': [0.36, 0.64],
+            'splitter_2_ratio': [0.28, 0.72],
+            'study_mode': False,
+            'dev_mode': False,
+            'theme': 'dark',
+        }
+
     @exceptions.error_handler(scope='general')
     def load_gui_config(self):
-        # Get display environment
-        current_screen = self.screen()
-        screen_size = current_screen.availableGeometry().size()
-        self.screen_size = [screen_size.width(), screen_size.height()]
-        self.display_size = [0, 0]
-        for screen in QApplication.instance().screens():
-            screen_size = screen.geometry().size()
-            self.display_size[0] += screen_size.width()
-            self.display_size[1] += screen_size.height()
-        # Load gui config
-        gui_config_file_path = self.accounts_manager.wrap_path(
-            constants.GUI_CONFIG_FILE)
-        if os.path.isfile(gui_config_file_path):
-            with open(gui_config_file_path, 'r') as f:
-                self.gui_config = json.load(f)
-                # todo: check config file , it can be corrupted (e.g., missing
-                #  keys, incorrect values, etc)
-                gui_config_fielfs = [
-                    'width', 'height', 'position', 'splitter_ratio',
-                    'splitter_2_ratio', 'maximized', 'study_mode', 'dev_mode',
-                    'theme']
-                if not all(name in self.gui_config
-                           for name in gui_config_fielfs):
-                    # Corrupted gui_config.json file
-                    self.set_default_gui_config()
-                    raise exceptions.IncorrectSettingsConfig(
-                        'Corrupted file gui_config.json. '
-                        'Switching to default configuration.')
-        else:
-            self.set_default_gui_config()
-
-    def set_default_gui_config(self):
-        # Default configuration
-        self.gui_config = dict()
-        # Default window sizes
-        self.gui_config['width'] = int(self.screen_size[0] * 0.75)
-        self.gui_config['height'] = int(self.screen_size[1] * 0.75)
-        self.gui_config['position'] = \
-            [int(self.screen_size[0] * 0.125),
-             int(self.screen_size[1] * 0.125)]
-        self.gui_config['splitter_ratio'] = [0.36, 0.64]
-        self.gui_config['splitter_2_ratio'] = [0.28, 0.72]
-        self.gui_config['maximized'] = False
-        self.gui_config['screen_idx'] = 0
-        # Modes
-        self.gui_config['study_mode'] = False
-        self.gui_config['dev_mode'] = False
-        # Default theme
-        self.gui_config['theme'] = 'dark'
+        resets = []
+        self.gui_config = config_store.load(
+            self.accounts_manager.wrap_path(constants.GUI_CONFIG_FILE),
+            self.default_gui_config(), constants.GUI_CONFIG_VERSION,
+            on_reset=resets.append)
+        if resets:
+            # The log panel does not exist yet
+            raise exceptions.IncorrectSettingsConfig(resets[0])
 
     @exceptions.error_handler(scope='general')
     def save_gui_config(self):
         # Update values
-        self.gui_config['width'] = self.width()
-        self.gui_config['height'] = self.height()
+        self.gui_config['window_geometry'] = \
+            self.saveGeometry().toBase64().data().decode('ascii')
         self.gui_config['splitter_ratio'] = [
             s/sum(self.splitter.sizes()) for s in self.splitter.sizes()]
         self.gui_config['splitter_2_ratio'] = [
             s/sum(self.splitter_2.sizes()) for s in self.splitter_2.sizes()]
-        self.gui_config['position'] = [self.pos().x(), self.pos().y()]
-        self.gui_config['maximized'] = self.isMaximized()
-        self.gui_config['screen_idx'] = len(QApplication.instance().screens())
         # Save config
-        gui_config_file_path = self.accounts_manager.wrap_path(
-            constants.GUI_CONFIG_FILE)
-        with open(gui_config_file_path, 'w') as f:
-            json.dump(self.gui_config, f, indent=4)
+        config_store.save(
+            self.accounts_manager.wrap_path(constants.GUI_CONFIG_FILE),
+            self.gui_config, constants.GUI_CONFIG_VERSION)
 
     @exceptions.error_handler(scope='general')
     def set_theme(self):
@@ -240,22 +208,26 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
     @exceptions.error_handler(scope='general')
     def set_window_config(self):
-        # Define size and splitters
-        self.resize(self.gui_config['width'], self.gui_config['height'])
+        # Size, position, screen and maximized state. Qt never restores the
+        # window outside the available screens
+        geometry = self.gui_config['window_geometry']
+        if geometry is None or not self.restoreGeometry(
+                QByteArray.fromBase64(geometry.encode('ascii'))):
+            # Default: 75% of the screen, offset by 12.5%
+            screen = self.screen().availableGeometry()
+            self.resize(int(screen.width() * 0.75),
+                        int(screen.height() * 0.75))
+            self.move(screen.x() + int(screen.width() * 0.125),
+                      screen.y() + int(screen.height() * 0.125))
+        # Splitters
         self.splitter.setSizes(
-            [int(r * self.gui_config['width'])
+            [int(r * self.width())
              for r in self.gui_config['splitter_ratio']]
         )
         self.splitter_2.setSizes(
-            [int(r * self.gui_config['height'])
+            [int(r * self.height())
              for r in self.gui_config['splitter_2_ratio']]
         )
-        if self.gui_config['position'][0] < self.display_size[0] and \
-                self.gui_config['position'][1] < self.display_size[1]:
-            self.move(self.gui_config['position'][0],
-                      self.gui_config['position'][1])
-        if self.gui_config['maximized']:
-            self.showMaximized()
 
     @exceptions.error_handler(scope='general')
     def reset_panels(self):
@@ -344,7 +316,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             if len(self.gui_config['splitter_2_ratio']) != 3:
                 self.gui_config['splitter_2_ratio'] = [0.25, 0.25, 0.5]
                 self.splitter_2.setSizes(
-                    [int(r * self.gui_config['height'])
+                    [int(r * self.height())
                      for r in self.gui_config['splitter_2_ratio']])
             # Panel widget
             self.studies_panel_widget = studies_panel.StudiesPanelWidget(
@@ -421,69 +393,62 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.log_panel_widget.toolButton_log_undock.clicked.connect(
             self.undock_log_panel)
 
+    @staticmethod
+    def default_lsl_config():
+        return {'weak_search': False, 'working_streams': []}
+
     @exceptions.error_handler(scope='general')
     def set_up_lsl_config(self):
-        lsl_config_file_path = self.accounts_manager.wrap_path(
-                constants.LSL_CONFIG_FILE)
         # Load last config (if available)
+        self.lsl_config = config_store.load(
+            self.accounts_manager.wrap_path(constants.LSL_CONFIG_FILE),
+            self.default_lsl_config(), constants.LSL_CONFIG_VERSION,
+            on_reset=lambda msg: self.print_log(msg, style='warning'))
+        # Connect to the saved streams
         working_lsl_streams = list()
-        if os.path.isfile(lsl_config_file_path):
-            try:
-                with open(lsl_config_file_path, 'r') as f:
-                    self.lsl_config = json.load(f)
-                last_streams_info = self.lsl_config['working_streams']
-                for lsl_stream_info_dict in last_streams_info:
-                    try:
-                        lsl_stream = \
-                            lsl_utils.LSLStreamWrapper.from_serializable_obj(
-                                lsl_stream_info_dict,
-                                weak_search=self.lsl_config['weak_search'])
-                        # Check uid
-                        if not lsl_utils.check_if_medusa_uid_is_available(
-                                working_lsl_streams, lsl_stream.medusa_uid):
-                            ex = exceptions.IncorrectLSLConfig(
-                                'Incorrect LSL configuration with duplicated '
-                                'LSL stream UID %s. MEDUSA LSL UIDs must be '
-                                'unique. Please reconfigure LSL.' %
-                                lsl_stream.medusa_uid)
-                            self.handle_exception(ex, mode='dialog')
-                            working_lsl_streams = list()
-                            break
-                        # Check sample rate
-                        if lsl_stream.fs <= 0:
-                            self.print_log(
-                                f"Stream '{lsl_stream.lsl_name}': "
-                                "the sample rate is not defined. This may "
-                                "affect processing and timeouts that require a "
-                                "fixed sampling rate", style='warning')
-                        working_lsl_streams.append(lsl_stream)
-                        self.print_log(f"Stream '{lsl_stream.medusa_uid}': "
-                                       f"connected")
-                    except exceptions.LSLStreamNotFound as e:
-                        self.print_log('No match for LSL stream "%s"' %
-                                       lsl_stream_info_dict['medusa_uid'],
-                                       style='warning')
-                        continue
-                    except exceptions.UnspecificLSLStreamInfo as e:
-                        self.print_log('%s. Disable weak LSL search to avoid '
-                                       'this error' % str(e), style='error')
-                        continue
-                self.lsl_config['working_streams'] = working_lsl_streams
-            except Exception as e:
-                # Message
-                self.print_log('The LSL configuration file might be corrupted. '
-                               'The reason might be an external modification '
-                               'or a software update. Please, reconfigure.',
-                               style='error')
-                # Default configuration
-                self.lsl_config = dict()
-                self.lsl_config['weak_search'] = False
-                self.lsl_config['working_streams'] = list()
-        else:
-            # Default configuration
-            self.lsl_config = dict()
-            self.lsl_config['weak_search'] = False
-            self.lsl_config['working_streams'] = list()
+        try:
+            for lsl_stream_info_dict in self.lsl_config['working_streams']:
+                try:
+                    lsl_stream = \
+                        lsl_utils.LSLStreamWrapper.from_serializable_obj(
+                            lsl_stream_info_dict,
+                            weak_search=self.lsl_config['weak_search'])
+                    # Check uid
+                    if not lsl_utils.check_if_medusa_uid_is_available(
+                            working_lsl_streams, lsl_stream.medusa_uid):
+                        ex = exceptions.IncorrectLSLConfig(
+                            'Incorrect LSL configuration with duplicated '
+                            'LSL stream UID %s. MEDUSA LSL UIDs must be '
+                            'unique. Please reconfigure LSL.' %
+                            lsl_stream.medusa_uid)
+                        self.handle_exception(ex, mode='dialog')
+                        working_lsl_streams = list()
+                        break
+                    # Check sample rate
+                    if lsl_stream.fs <= 0:
+                        self.print_log(
+                            f"Stream '{lsl_stream.lsl_name}': "
+                            "the sample rate is not defined. This may "
+                            "affect processing and timeouts that require a "
+                            "fixed sampling rate", style='warning')
+                    working_lsl_streams.append(lsl_stream)
+                    self.print_log(f"Stream '{lsl_stream.medusa_uid}': "
+                                   f"connected")
+                except exceptions.LSLStreamNotFound as e:
+                    self.print_log('No match for LSL stream "%s"' %
+                                   lsl_stream_info_dict['medusa_uid'],
+                                   style='warning')
+                    continue
+                except exceptions.UnspecificLSLStreamInfo as e:
+                    self.print_log('%s. Disable weak LSL search to avoid '
+                                   'this error' % str(e), style='error')
+                    continue
+            self.lsl_config['working_streams'] = working_lsl_streams
+        except Exception as e:
+            # The file has the right version, but its streams are invalid
+            self.print_log('The saved LSL streams could not be loaded (%s). '
+                           'Please, reconfigure LSL.' % e, style='error')
+            self.lsl_config = self.default_lsl_config()
         # Update menu action
         self.update_menu_action_lsl_search_mode()
 
@@ -772,19 +737,15 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     @exceptions.error_handler(scope='general')
     def change_lsl_search_mode(self, checked=None):
         self.lsl_config['weak_search'] = not self.lsl_config['weak_search']
-        # Load current lsl config
+        # Update only the weak search field of the saved config
         lsl_config_file_path = self.accounts_manager.wrap_path(
             constants.LSL_CONFIG_FILE)
-        # Load last config (if available) and update only weak search field
-        if os.path.isfile(lsl_config_file_path):
-            with open(lsl_config_file_path, 'r') as f:
-                last_lsl_config = json.load(f)
-            last_lsl_config['weak_search'] = self.lsl_config['weak_search']
-            with open(lsl_config_file_path, 'w') as f:
-                json.dump(last_lsl_config, f, indent=4)
-        else:
-            with open(lsl_config_file_path, 'w') as f:
-                json.dump(self.lsl_config, f, indent=4)
+        saved_lsl_config = config_store.load(
+            lsl_config_file_path, self.default_lsl_config(),
+            constants.LSL_CONFIG_VERSION)
+        saved_lsl_config['weak_search'] = self.lsl_config['weak_search']
+        config_store.save(lsl_config_file_path, saved_lsl_config,
+                          constants.LSL_CONFIG_VERSION)
         self.update_menu_action_lsl_search_mode()
 
     @exceptions.error_handler(scope='general')
@@ -898,7 +859,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.splitter_2.insertWidget(self.splitter_2.count()-1,
                                      self.box_apps_panel)
         self.splitter_2.setSizes(
-            [int(r * self.gui_config['height'])
+            [int(r * self.height())
              for r in self.gui_config['splitter_2_ratio']]
         )
 
@@ -937,7 +898,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.box_plots_panel.layout().setContentsMargins(0, 0, 0, 0)
         self.splitter.insertWidget(self.splitter.count(), self.box_plots_panel)
         self.splitter.setSizes(
-            [int(r * self.gui_config['width'])
+            [int(r * self.width())
              for r in self.gui_config['splitter_ratio']]
         )
 
@@ -972,7 +933,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.splitter_2.insertWidget(self.splitter_2.count(),
                                      self.box_log_panel)
         self.splitter_2.setSizes(
-            [int(r * self.gui_config['height'])
+            [int(r * self.height())
              for r in self.gui_config['splitter_2_ratio']]
         )
 
@@ -1006,7 +967,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.box_studies_panel.layout().setContentsMargins(0, 0, 0, 0)
         self.splitter_2.insertWidget(0, self.box_studies_panel)
         self.splitter_2.setSizes(
-            [int(r * self.gui_config['height'])
+            [int(r * self.height())
              for r in self.gui_config['splitter_2_ratio']]
         )
 
@@ -1403,19 +1364,6 @@ class SplashScreen:
         splash_layout.addWidget(self.splash_progbar, 0, 0)
         splash_layout.addWidget(self.splash_text, 0, 0)
         self.splash_screen.setLayout(splash_layout)
-
-        # Show in the corresponding screen if available
-        # if 'screen_idx' in gui_config:
-        #     screen_geometry = QApplication.desktop().screenGeometry(
-        #         gui_config['screen_idx'])
-        #     splash_width = splash_image.width()
-        #     splash_height = splash_image.height()
-        #     splash_x = int(screen_geometry.x() + screen_geometry.width() / 2 -
-        #                    splash_width / 2)
-        #     splash_y = int(screen_geometry.y() + screen_geometry.height() / 2 -
-        #                    splash_height / 2)
-        #     self.splash_screen.setGeometry(
-        #         splash_x, splash_y, splash_width, splash_height)
 
         # Displaying the splash screen
         self.splash_screen.show()

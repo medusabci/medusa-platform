@@ -15,6 +15,7 @@ from medusa.meeg import meeg_montages
 import exceptions
 import constants
 import paths
+import config_store
 from gui.lsl_config.channel_selection_dialogs import (
     LSLEEGChannelSelection, LSLGeneralChannelSelection)
 
@@ -109,22 +110,18 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
         try:
             # Search button
             icon = gu.get_icon("refresh.svg", theme_colors=self.theme_colors)
-            # icon = QtGui.QIcon("%s/icons/reload.png" % constants.IMG_FOLDER)
             self.toolButton_search.setIcon(icon)
             self.toolButton_search.clicked.connect(self.lsl_search)
             # Add button
             icon = gu.get_icon("add.svg", theme_colors=self.theme_colors)
-            # icon = QtGui.QIcon("%s/icons/plus.png" % constants.IMG_FOLDER)
             self.toolButton_add.setIcon(icon)
             self.toolButton_add.clicked.connect(self.add_lsl_stream)
             # Edit button
             icon = gu.get_icon("edit.svg", theme_colors=self.theme_colors)
-            # icon = QtGui.QIcon("%s/icons/edit.png" % constants.IMG_FOLDER)
             self.toolButton_edit.setIcon(icon)
             self.toolButton_edit.clicked.connect(self.edit_lsl_stream)
             # Remove button
             icon = gu.get_icon("remove.svg", theme_colors=self.theme_colors)
-            # icon = QtGui.QIcon("%s/icons/minus.png" % constants.IMG_FOLDER)
             self.toolButton_remove.setIcon(icon)
             self.toolButton_remove.clicked.connect(self.remove_lsl_stream)
         except Exception as e:
@@ -298,16 +295,16 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
                 str(lsl_stream_wrapper.n_cha)))
 
     def accept(self):
-        """ This function updates the lsl_streams.json file and saves it
+        """ This function saves the LSL config
         """
         try:
             super().accept()
             lsl_config = dict(self.lsl_config)
-            with open(self.lsl_config_file_path, 'w') as f:
-                lsl_config['working_streams'] = \
-                    [stream.to_serializable_obj() for stream in
-                     lsl_config['working_streams']]
-                json.dump(lsl_config, f, indent=4)
+            lsl_config['working_streams'] = \
+                [stream.to_serializable_obj() for stream in
+                 lsl_config['working_streams']]
+            config_store.save(self.lsl_config_file_path, lsl_config,
+                              constants.LSL_CONFIG_VERSION)
         except Exception as e:
             self.handle_exception(e)
 

@@ -6,6 +6,7 @@ from PySide6 import QtGui, QtWidgets, QtCore
 
 # Medusa modules
 from gui import gui_utils
+import paths
 from . import settings
 
 
@@ -33,7 +34,8 @@ class Config(QtWidgets.QMainWindow):
         self.theme_colors = gui_utils.get_theme_colors('dark') if \
             theme_colors is None else theme_colors
         self.stl = gui_utils.set_css_and_theme(self, self.theme_colors)
-        self.setWindowIcon(QtGui.QIcon('../gui/images/medusa_task_icon.png'))
+        self.setWindowIcon(QtGui.QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
         self.setWindowTitle('Default configuration window')
         self.changes_made = False
 
@@ -120,8 +122,8 @@ class Config(QtWidgets.QMainWindow):
         """
         msg = QtWidgets.QMessageBox()
         msg.setIcon(QtWidgets.QMessageBox.Warning)
-        msg.setWindowIcon(QtGui.QIcon(os.path.join(
-            os.path.dirname(__file__), '../../gui/images/medusa_task_icon.png')))
+        msg.setWindowIcon(QtGui.QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
         msg.setText("Do you want to leave this window?")
         msg.setInformativeText("Non-saved changes will be discarded.")
         msg.setWindowTitle("Row-Col Paradigm")

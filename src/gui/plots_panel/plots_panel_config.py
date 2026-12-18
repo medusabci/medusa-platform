@@ -17,6 +17,7 @@ from pandas.io.pytables import Table
 from acquisition import lsl_utils
 import exceptions, constants
 import paths
+import config_store
 
 # MEDUSA
 from gui.qt_widgets import dialogs
@@ -1402,13 +1403,15 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
         return self.config.to_serializable_obj()
 
     def accept(self):
-        """ This function updates the lsl_streams.xml file and saves it
+        """ This function saves the dashboard config
         """
         try:
             check = self.config.are_all_tabs_configured()
             if not check:
                 raise ValueError('All plots must be configured!')
-            self.config.save(self.plots_config_file_path)
+            config_store.save(self.plots_config_file_path,
+                              {'tabs': self.get_config()},
+                              constants.PLOTS_CONFIG_VERSION)
             super().accept()
         except Exception as e:
             self.exception_handler(e)
@@ -1428,10 +1431,17 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
             dir='../config/',
             filter='JSON (*.json)')[0]
         if file_path:
-            with open(file_path, 'r') as f:
-                config_json = json.load(f)
+            # Exported dashboards have the same format as the saved one
+            try:
+                tabs = config_store.read(
+                    file_path, constants.PLOTS_CONFIG_VERSION)['tabs']
+            except (ValueError, KeyError) as e:
+                self.exception_handler(ValueError(
+                    'This file is not a dashboard of this MEDUSA version: '
+                    '%s' % e))
+                return
             self.clear_tab_widget()
-            self.set_config(config_json)
+            self.set_config(tabs)
 
     def on_save_clicked(self):
         file_dialog = QFileDialog()
@@ -1441,4 +1451,5 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
             dir='../config/',
             filter='JSON (*.json)')[0]
         if file_path:
-            self.config.save(file_path)
+            config_store.save(file_path, {'tabs': self.get_config()},
+                              constants.PLOTS_CONFIG_VERSION)

@@ -16,6 +16,7 @@ from gui import gui_utils as gu
 from gui.qt_widgets import dialogs
 import constants, exceptions
 import paths
+import config_store
 
 
 ui_plots_panel_widget = loadUiType(
@@ -47,17 +48,13 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         self.splitter.setSizes(
             [int(0.3 * self.width()), int(0.7 * self.width())])
         # Initial configuration
-        self.studies_panel_config = dict()
         self.studies_config_file_path = studies_config_file_path
-        if os.path.isfile(self.studies_config_file_path):
-            try:
-                with open(self.studies_config_file_path, 'r') as f:
-                    self.studies_panel_config = json.load(f)
-                self.update_studies_panel()
-            except json.decoder.JSONDecodeError as e:
-                msg = '[ERROR] Corrupted file 5s. The studies config could ' \
-                      'not be loaded' % self.studies_config_file_path
-                self.medusa_interface.log(msg)
+        self.studies_panel_config = config_store.load(
+            self.studies_config_file_path, {},
+            constants.STUDIES_CONFIG_VERSION,
+            on_reset=lambda msg: self.medusa_interface.log(
+                msg, style='warning'))
+        self.update_studies_panel()
 
     def handle_exception(self, ex):
         # # Treat exception
@@ -120,8 +117,9 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
 
     @exceptions.error_handler(scope='studies')
     def save_studies_config(self):
-        with open(self.studies_config_file_path, 'w') as f:
-            json.dump(self.studies_panel_config, f, indent=4)
+        config_store.save(self.studies_config_file_path,
+                          self.studies_panel_config,
+                          constants.STUDIES_CONFIG_VERSION)
 
     @exceptions.error_handler(scope='studies')
     def set_root_path(self, checked=None):

@@ -14,6 +14,7 @@ from medusa.settings_schema import *
 from gui.plots_panel import plots_panel_config, real_time_plots
 import constants, exceptions
 import paths
+import config_store
 from gui.qt_widgets import dialogs
 from acquisition import lsl_utils
 from gui import gui_utils as gu
@@ -52,18 +53,14 @@ class PlotsPanelWidget(QWidget):
         self.setLayout(main_layout)
         # Set up
         self.set_up_tool_bar_plot()
-        # Initial configuration
-        self.plots_panel_config = None
+        # Initial configuration: the list of tabs, or None without dashboard
         self.plots_config_file_path = plots_config_file_path
-        if os.path.isfile(self.plots_config_file_path):
-            try:
-                with open(self.plots_config_file_path, 'r') as f:
-                    self.plots_panel_config = json.load(f)
-                self.update_plots_panel()
-            except json.decoder.JSONDecodeError as e:
-                msg = '[ERROR] Corrupted file %s. The plots config could not ' \
-                      'be loaded' % self.plots_config_file_path
-                self.medusa_interface.log(msg)
+        self.plots_panel_config = config_store.load(
+            self.plots_config_file_path, {'tabs': []},
+            constants.PLOTS_CONFIG_VERSION,
+            on_reset=lambda msg: self.medusa_interface.log(
+                msg, style='warning'))['tabs'] or None
+        self.update_plots_panel()
 
     def handle_exception(self, ex):
         # Treat exception

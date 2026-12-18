@@ -13,7 +13,16 @@ Plan for **Platform vNext**: one coordinated breaking release that moves Platfor
 
 Guiding decisions. Each one simplifies the plan, so challenge these first:
 
-1. **Clean break, side-by-side across majors.** No back-compat shims, grace periods or chained migrations of manifests, bundles or configs. vNext installs as a new major next to the previous one, which keeps working until the user removes it. User data (recordings, studies, the user's own apps) is never modified.
+1. **Clean break, side-by-side across majors.**
+   - No back-compat shims, grace periods or chained migrations of manifests, bundles or configs.
+   - Every format, API or structure that vNext touches is redesigned if it can be done better (e.g. the plots config being a bare JSON list), and **only the new version exists**:
+     - no readers for old files;
+     - no aliases or constants kept for apps that are not ported yet;
+     - no "temporary" duplicates.
+
+     Old configs are reset, and old apps are ported.
+   - vNext installs as a new major next to the previous one, which keeps working until the user removes it.
+   - User data (recordings, studies, the user's own apps) is never modified.
 2. **Clear ownership.** The kernel owns algorithms, the data model, the recording format, plot engines and reusable widgets. medusa-style owns the whole visual identity: QSS, palette, fonts, icons and brand images. Platform owns orchestration only: LSL acquisition, app lifecycle, sessions and studies, the plots dashboard, and a small QSS addendum for Platform-only widgets. When Platform needs something reusable, it goes upstream instead of being written locally.
 3. **Two ways to run Platform, and `pip install` is not one of them.**
    - Users run the installer. Developers clone the repo, create the environment they want, and run Platform from the checkout (*developer mode*).
@@ -67,7 +76,7 @@ The boundary between phases 0 and 1 is app compatibility:
 
 | ID | Title | Impact | Effort | Status |
 |----|-------|--------|--------|--------|
-| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | In progress (step 2/6 done) |
+| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | In progress (step 3/6 done) |
 | P2 | App manifest v1, loader and packaging | High | Medium | Pending |
 | P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
 | P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
@@ -202,14 +211,34 @@ Tests cover key functions only (P6): eight tests in total, listed in the steps b
 - [x] `paths.resource(relative_path) -> str`, e.g. `resource('gui/ui_files/main_window.ui')`. It returns a `str` because its callers are Qt functions. P10 re-implements it with `importlib.resources`.
 - [x] Use it for the 12 `loadUiType` calls, the 20 window icons, the splash image, `style.css`, `get_icon()` and the app templates.
   - `STYLE_FILE` is deleted, because nothing used it.
-  - `IMG_FOLDER` stays only for unported apps (P14 removes it).
+  - `IMG_FOLDER` was kept for unported apps. Step 3 deletes it (decision #1: no shims for old apps).
 - [x] Read `version` and `requirements.txt` from `program_dir()` instead of `'../version'` / `'../requirements.txt'`. P10 and P15 delete both reads.
 - [x] Checked that every GUI module imports, and every `.ui` file loads, with the working folder at the repo root.
 
-*Step 3 — `ConfigStore`*
-- [ ] `config_store.py`: `load(name, defaults, version)` / `save()` with backup-and-reset.
-- [ ] Test: a missing file gives defaults; a corrupt file or unknown version is backed up to `.bak` and reset; save then load returns the same values.
-- [ ] Port the five `*_config.json` readers to it. The files stay where they are until step 4.
+*Step 3 — `ConfigStore`* (done)
+- [x] `config_store.py`: `read(path, version)`, `load(path, defaults, version, on_reset)` and `save(path, content, version)`.
+  - Every config is a JSON object with `config_version` at its top level.
+  - Missing keys are filled in from the defaults.
+  - A file is unusable if it is invalid JSON, not an object, or has any other version (including files without one).
+    - `load()`, for Platform's own configs, backs an unusable file up to `<name>.bak` and resets it.
+    - `read()`, for files the user picks, raises an error and never touches the file.
+  - Writes are atomic.
+- [x] Version 1 of each config, redesigned where it was wrong:
+  - `gui_config`: the window's size, position, screen and maximized state become one `window_geometry` (Qt's `saveGeometry()`, which never restores a window off-screen). This replaces `width`, `height`, `position`, `maximized` and `screen_idx`, which stored the number of screens instead of an index.
+  - `plots_config`: an object `{"tabs": […]}` instead of a bare list. The dashboard dialog's "Save/Load settings" files use the same format, so there is one dashboard format.
+  - `lsl_config` and `studies_config` keep their fields (P12 redesigns the streams).
+- [x] Port the `gui`, `lsl`, `plots` and `studies` readers and writers. The files stay where they are until step 4.
+  - `apps_config.json` is the apps' registry, not a settings file. P2 replaces it with discovery by folder and manifest.
+  - Also removed: the dead splash-screen code that read `screen_idx`.
+- [x] Delete `constants.IMG_FOLDER` and the unused `LOG_CONFIG_FILE`.
+  - The window icons in `qt_template` and `unity_template` now use `paths.resource()`. Two of them pointed outside `src/`.
+  - The unported `dream` app still uses `IMG_FOLDER` (P14).
+- [x] Tests:
+  - a missing file gives defaults;
+  - a corrupt file, an unversioned file or an unknown version is backed up to `.bak` and reset;
+  - missing keys are filled in;
+  - save then load returns the same values;
+  - `read()` never modifies a file the user picked.
 
 *Step 4 — accounts and session on JSON*
 - [ ] Rewrite `accounts_manager.py` on JSON:

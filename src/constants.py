@@ -6,9 +6,9 @@ PLATFORM_MAJOR: str
     Major version of the running code, e.g. 'v2027'. It names the per-major
     folders (see paths.py).
 LSL_CONFIG_FILE: str
-    Default path for the LSL config file to use on Medusa start
-PLOTS_CONFIG_FILE
-    Default path for the plots dashboard config file to use on Medusa start
+    Name of the LSL config file to use on Medusa start
+PLOTS_CONFIG_FILE: str
+    Name of the plots dashboard config file to use on Medusa start
 
 PLOT_STATE_OFF: int
     Plot not working at the moment
@@ -50,19 +50,19 @@ MEDUSA_LSL_TYPES: dict
 PLATFORM_MAJOR = 'v2027'
 
 # =============================== DEFAULT PATHS ============================== #
-# Config files
-LSL_CONFIG_FILE = 'lsl_config.json'
-PLOTS_CONFIG_FILE = 'plots_config.json'
-LOG_CONFIG_FILE = 'log_config.json'
-APPS_CONFIG_FILE = 'apps_config.json'
+# Config files and the version of their format (see config_store.py). Bump a
+# version when old files can no longer be used: they are then reset.
 GUI_CONFIG_FILE = 'gui_config.json'
+GUI_CONFIG_VERSION = 1
+LSL_CONFIG_FILE = 'lsl_config.json'
+LSL_CONFIG_VERSION = 1
+PLOTS_CONFIG_FILE = 'plots_config.json'
+PLOTS_CONFIG_VERSION = 1
 STUDIES_CONFIG_FILE = 'studies_config.json'
+STUDIES_CONFIG_VERSION = 1
+# The apps' registry, not a settings file. TODO P2: replaced by discovery
+APPS_CONFIG_FILE = 'apps_config.json'
 ACCOUNTS_DIR = 'accounts'
-
-# Images folder, relative to src/. Platform's code uses paths.resource();
-# only apps that have not been ported yet use this (e.g. dream).
-# TODO P14: remove once the apps are ported.
-IMG_FOLDER = 'gui/images'
 
 # ============================ CONTROL CONSTANTS ============================= #
 # MEDUSA PLOT STATES

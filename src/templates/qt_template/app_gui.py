@@ -7,6 +7,7 @@ from PySide6.QtCore import *
 from gui import gui_utils
 from gui.qt_widgets import dialogs
 import constants, exceptions
+import paths
 
 
 class AppGui(QtWidgets.QMainWindow):
@@ -37,8 +38,8 @@ class AppGui(QtWidgets.QMainWindow):
         self.theme_colors = gui_utils.get_theme_colors('dark') if \
             theme_colors is None else theme_colors
         self.stl = gui_utils.set_css_and_theme(self, self.theme_colors)
-        self.setWindowIcon(QtGui.QIcon('%s/medusa_task_icon.png' %
-                                       constants.IMG_FOLDER))
+        self.setWindowIcon(QtGui.QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
         self.setWindowTitle('Template of Qt app')
 
         # Class attributes
