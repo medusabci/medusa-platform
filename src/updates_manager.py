@@ -4,7 +4,6 @@ import requests
 import shutil
 import tempfile
 import zipfile
-import sys
 import json
 
 import exceptions
@@ -18,18 +17,16 @@ class UpdatesManager:
 
     ZIPBALL_SIZE = 400
 
-    def __init__(self, medusa_interface, platform_release_info,
-                 kernel_release_info):
+    def __init__(self, medusa_interface, platform_release_info):
         # Attributes
         self.medusa_interface = medusa_interface
         self.platform_release_info = platform_release_info
-        self.kernel_release_info = kernel_release_info
         # Server and database name
         self.url_server = 'https://www.medusabci.com/api'
         # self.url_server = 'http://localhost/api'
-        # Check versions
+        # Check versions. The kernel is updated only with Platform releases
+        # (uv.lock), never on its own
         self.platform_versions_info = None
-        self.kernel_versions_info = None
         self.update_available_versions()
 
     def handle_exception(self, ex):
@@ -43,14 +40,9 @@ class UpdatesManager:
                 utils.get_medusa_repo_releases_info(
                     depth=0, repo='medusa-platform',
                     exclude_prereleases=False)
-            self.kernel_versions_info = \
-                utils.get_medusa_repo_releases_info(
-                    depth=2, repo='medusa-kernel',
-                    exclude_prereleases=False)
         except (ConnectionError, requests.exceptions.ConnectionError) as e:
             # If there is no connection, updates are not possible
             self.platform_versions_info = None
-            self.kernel_versions_info = None
 
     def show_check_for_updates_dialog(self):
         dialog = self.CheckForUpdatesDialog()
@@ -77,53 +69,6 @@ class UpdatesManager:
             update = dialog.exec()
             rejected = not update
         return update, rejected, latest_version_info
-
-    def check_for_medusa_kernel_updates(self, exclude_prereleases=True):
-        # Check versions info (could be none if there is no internet connection)
-        if self.kernel_versions_info is None:
-            return False, False, None
-        # Check development
-        if self.platform_release_info['version'] == 'Dev':
-            return False, False, None
-        # Get requirement of this version
-        with open(paths.program_dir() / 'requirements.txt', 'r') as f:
-            requirement = None
-            for line in f:
-                if line.find('medusa-kernel') == 0:
-                    requirement = line.replace('medusa-kernel', '')
-                    requirement = requirement.replace('\n', '')
-                    # It must have this format >=min_version,<max_version
-                    requirement = requirement.split(',')
-                    min_version = requirement[0].replace('>=', '')
-                    max_version = requirement[1].replace('<', '')
-                    break
-            if requirement is None:
-                print('The file requirements.txt has been corrupted. '
-                      'Dependency medusa-kernel cannot be found.',
-                      file=sys.stderr)
-            # Check if there are updates available
-            update = False
-            rejected = False
-            version_to_update = None
-            sorted_versions = sorted(self.kernel_versions_info)
-            sorted_versions.reverse()
-            for versionv in sorted_versions:
-                version = versionv.replace('v', '')
-                if self.kernel_release_info['tag_name'] >= version:
-                    continue
-                # Check if this kernel version fits the requirements
-                if min_version <= version < max_version:
-                    latest_version_info = self.kernel_versions_info[versionv]
-                    if latest_version_info[
-                        'prerelease'] and exclude_prereleases:
-                        return False, False, latest_version_info
-                    dialog = self.UpdateAvailableDialog(
-                        'kernel', self.kernel_release_info, latest_version_info)
-                    update = dialog.exec()
-                    version_to_update = version
-                    rejected = not update
-                    break
-            return update, rejected, version_to_update
 
     @exceptions.error_handler(scope='general')
     def update_platform(self, latest_version_info, progress_dialog):
@@ -195,17 +140,6 @@ class UpdatesManager:
         except Exception as e:
             progress_dialog.update_log('ERROR: %s' % str(e), style='error')
             progress_dialog.finish()
-
-    def update_kernel(self, requirement, progress_dialog):
-        cmds = list()
-        cmds.append('call "..\\venv\\Scripts\\activate"')
-        cmds.append('python -m pip install --upgrade pip')
-        cmds.append('pip install %s' % requirement)
-        # Execute
-        utils.execute_shell_commands(cmds, progress_dialog)
-        progress_dialog.update_action('Finished')
-        progress_dialog.update_value(100)
-        progress_dialog.finish()
 
     class CheckForUpdatesDialog(dialogs.MedusaDialog):
 

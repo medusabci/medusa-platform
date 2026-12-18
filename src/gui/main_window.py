@@ -46,7 +46,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
         # Load versions info
         self.platform_release_info = self.get_platform_release_info()
-        self.kernel_release_info = self.get_kernel_release_info()
 
         # Set application name so it can have its own icon
         medusaid = u'gib.medusa.' + self.platform_release_info['version']
@@ -72,8 +71,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
         # Load version and instantiate updates manager
         self.updates_manager = updates_manager.UpdatesManager(
-            self.medusa_interface, self.platform_release_info,
-            self.kernel_release_info)
+            self.medusa_interface, self.platform_release_info)
 
         # Signed-in account
         self.accounts_manager = accounts_manager
@@ -268,25 +266,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                 target=self.updates_manager.update_platform,
                 args=(latest_version_info, self.progress_dialog))
             th.start()
-        # Check for available updates of MEDUSA Kernel
-        kernel_update, kernel_rejected, latest_version_info = \
-            self.updates_manager.check_for_medusa_kernel_updates(
-                exclude_prereleases=exclude_prereleases)
-        if kernel_update:
-            # Initialize progress dialog
-            self.progress_dialog = ThreadProgressDialog(
-                window_title='Updating MEDUSA\u00A9 Kernel...',
-                min_pbar_value=0, max_pbar_value=100,
-                theme_colors=self.theme_colors)
-            self.progress_dialog.done.connect(self.update_finished)
-            self.progress_dialog.show()
-
-            th = threading.Thread(
-                target=self.updates_manager.update_kernel,
-                args=('medusa-kernel==%s' % latest_version_info,
-                      self.progress_dialog))
-            th.start()
-        return platform_update, platform_rejected, kernel_update, kernel_rejected
+        # The kernel is updated only with Platform releases (uv.lock)
+        return platform_update, platform_rejected
 
     @exceptions.error_handler(scope='general')
     def update_finished(self):
@@ -537,17 +518,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                 'minor_patch': 0,
                 'name': 'Development',
             }
-        return release_info
-
-    @staticmethod
-    def get_kernel_release_info():
-        kernel_version = utils.get_python_package_version('medusa-kernel')
-        kernel_version_split = kernel_version.split('.')
-        release_info = dict()
-        release_info['tag_name'] = kernel_version
-        release_info['version'] = kernel_version_split[0]
-        release_info['major_patch'] = kernel_version_split[1]
-        release_info['minor_patch'] = kernel_version_split[2]
         return release_info
 
     # =============================== MENU BAR =============================== #

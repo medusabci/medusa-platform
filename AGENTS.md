@@ -107,11 +107,19 @@ medusa-platform/
 │
 ├── tests/                        ← pytest, key functions only (§7)
 ├── art/                          ← assets (in repo)
-├── requirements.txt              ← INPUT to the installer (today UTF-16, see TODO P5)
-├── medusa.bat / medusa.exe       ← development launchers (TODO P5 deletes them)
-├── README.md
+├── pyproject.toml                ← direct dependencies, Python ==3.13.*; not a package
+│                                   until TODO P10 (tool.uv.package = false)
+├── uv.lock, .python-version      ← exact versions and Python: INPUT to the installer
+├── build_backend/guard.py        ← makes `pip install` fail with a clear message
+├── README.md                     ← install and developer setup
 └── .runtime/                     ← developer mode: internal state (gitignored)
 ```
+
+Platform runs in two ways only:
+- **Installed** by `medusa-installer`, which builds the environment from `uv.lock` and starts Platform through the MEDUSA launcher (`medusa-platform-exe`).
+- **Developer mode** (README): `uv sync --inexact`, then `uv run src/main.py`.
+
+The launcher, `medusa_platform.exe` in the environment's `Scripts\`, runs Python inside its own process, so Task Manager shows "MEDUSA Platform" with the apps' processes nested under it. `src/main.py` makes `multiprocessing` start children through it.
 
 ### Where things live
 
@@ -149,12 +157,13 @@ medusa-platform/
 - PySide6 / Qt 6 (GUI).
 - `pylsl` (LSL streams).
 - `asyncio` (TCP bridge).
-- `medusa-installer` to ship to end users; `medusa-platform-exe` to produce the launcher.
+- `medusa-installer` to ship to end users; `medusa-platform-exe` for the launcher (`medusa_platform.exe`, a Python host).
+- uv, for developers (`uv sync`, `uv run`) and inside the installer.
 
 **Consumed by:**
-- The non-programmer end user via the installed `.exe`.
+- The non-programmer end user via the launcher.
 - The apps in `src/accounts/<alias>/apps/*/` (apps consume Platform's app contract and a subset of its services).
-- `medusa-installer` (consumes `requirements.txt` and the folder structure).
+- `medusa-installer`, which consumes `src/`, `pyproject.toml`, `uv.lock`, `.python-version` and `build_backend/` from the release's source, and the folder layout.
 - `medusa-web` (transports app `.zip` packages produced by `package_app()`).
 
 ---
@@ -273,28 +282,28 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
   - Today that is `paths`, `config_store` and `accounts_manager`.
   - GUI layout, dialog defaults and resource paths are left to the manual smoke test (§11).
   - Policy and planned targets: TODO P6.
-- Run: `.venv\Scripts\python -m pytest tests`. Every test runs with `MEDUSA_HOME` in a temporary folder, so nothing touches your real state or data.
+- Run: `uv run pytest tests`. Every test runs with `MEDUSA_HOME` in a temporary folder, so nothing touches your real state or data.
 - **No CI yet** (TODO P6).
 
 ---
 
 ## 8. Distribution and release
 
-Platform is **NOT distributed as a pip package**. Release flow:
+Platform is **NOT a pip package**: `pip install` and `uv build` fail on purpose (`build_backend/guard.py`). A release is a tag plus a GitHub release, and the installer downloads that tag's source.
 
-1. Bump version in `version` (calver: `vYYYY.M.P CODENAME YYYY-MM-DD`).
-2. Verify `requirements.txt`.
-3. `medusa-platform-exe` packages the launcher `.exe`.
-4. `medusa-installer` produces the setup that installs Platform on disk with its isolated Python environment (see [`../AGENTS.md`](../AGENTS.md) §2).
-5. Upload the setup to the website.
+1. **Dependencies:** change `pyproject.toml` (direct imports only), run `uv lock`, and commit both. `uv lock --upgrade` moves to newer versions; nothing changes them otherwise.
+2. **Version:** calver, `vYYYY.M.P`, in `pyproject.toml` (`2027.0.0.dev0` today). TODO P10 replaces the `version` file and `constants.PLATFORM_MAJOR` with the package metadata, and TODO P15 the release flow.
+3. **Tag and GitHub release.**
+4. **Launcher and installer:** they are released separately, only when they change (`medusa-platform-exe`, `medusa-installer`, signed with the UVa certificate).
 
-Any change in `requirements.txt`, folder layout, or entry points must be coordinated with `medusa-installer` or new-version installs break (see [`../TODO.md`](../TODO.md) E4).
+Any change in `pyproject.toml`, `uv.lock`, the folder layout or the entry point must be coordinated with `medusa-installer` (and the launcher for the entry point), or new installs break (see [`../TODO.md`](../TODO.md) E4).
 
 ---
 
 ## 10. Known pitfalls
 
-- **`requirements.txt` in UTF-16 with BOM.** Breaks linters and dependabot. Pending recoding to UTF-8 + `pyproject.toml` (TODO P5).
+- **A plain `uv sync` removes the packages only apps use** (mne, pyriemann…), because apps don't declare dependencies yet. Use `uv sync --inexact` until TODO P2; `uv run` never removes packages.
+- **The kernel is pinned to 1.x** (`medusa-kernel>=1.4,<2`) because the code still uses its 1.x API. TODO P12 moves to 2.x.
 - **Apps still live in `src/accounts/<alias>/apps/`** and are imported by module name (`accounts.<alias>.apps.<app>`), also in their child processes. Do not move them until TODO P2's loader exists.
 - **Unported apps assume the working folder is `src/`** (`'gui/images/…'`, `os.getcwd() + '/../config/'`).
   - Platform itself starts from any folder. To run such apps, start it from `src/` until they are ported (TODO P14).
@@ -321,13 +330,16 @@ Before touching code:
 2. **Does the task affect an app?** If it is app code, it is NOT committed here — commit in that app's repo (`src/accounts/<alias>/apps/*/` are independent repos). If it is the contract / loader / template, yes commit here.
 3. **Touching `app_manager.py` or `accounts_manager.py`?** They are the microkernel's entry points to apps. A change can break ALL apps simultaneously. Test with at least 2 real apps before pushing.
 4. **Touching the TCP protocol (`src/tcp/`)?** Look at every app with `unity-src/`: the contract lives on both sides. Incompatible changes require recompiling builds.
-5. **Touching `requirements.txt`, folder layout, or entry point?** Coordinate with `medusa-installer` before release.
+5. **Touching `pyproject.toml` / `uv.lock`, folder layout, or entry point?** Coordinate with `medusa-installer` (and `medusa-platform-exe` for the entry point) before release.
 6. **Touching a template (`src/templates/`)?** Affects future apps, not retroactively. Document in CHANGELOG.
 7. **GUI:** edit `.ui` with Qt Designer, regenerate the `.py` with `pyside6-uic`. Never edit the `.py` by hand.
-8. **Minimum smoke test before commit:**
-   - Boot Platform from the repo with `python src/main.py`. It works from any folder; start it from `src/` to run unported apps.
+8. **Environment:** `uv sync --inexact` after pulling (README, *Developer setup*).
+9. **Minimum smoke test before commit:**
+   - Boot Platform with `uv run src/main.py`. It works from any folder; start it from `src/` to run unported apps.
+   - Or run it as installed: `.venv\Scripts\medusa_platform.exe`, the launcher built in `medusa-platform-exe`.
    - Sign in with a test account.
    - Launch a `qt_template` app and a `unity_template` one.
    - Verify that LSL streams flow and that something gets recorded in `~\MEDUSA\Platform\<alias>\recordings\`.
-9. **Isolated runs:** set `MEDUSA_HOME` to an empty folder to start with no account and fresh settings, without touching `.runtime\` or your user data.
-10. **Tests:** `.venv\Scripts\python -m pytest tests` (§7).
+   - With the launcher, Task Manager shows one "MEDUSA Platform" entry with the app nested, and no console appears.
+10. **Isolated runs:** set `MEDUSA_HOME` to an empty folder to start with no account and fresh settings, without touching `.runtime\` or your user data.
+11. **Tests:** `uv run pytest tests` (§7).

@@ -14,6 +14,35 @@ Check the following links to know more about the MEDUSA environment for neurotec
 Important: MEDUSA Platform is under heavy development! It may change significantly in following versions
 
 
+## Install
+
+MEDUSA Platform is installed with the **MEDUSA installer**: download it from the website and run it. It needs nothing installed beforehand, not even Python.
+
+Platform cannot be installed with `pip`: `pip install` fails on purpose, with a message pointing here.
+
+
+## Developer setup
+
+Run Platform from a clone of this repository. You need Windows, Git and [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv`). uv installs Python 3.13 if it is not there.
+
+```powershell
+git clone https://github.com/medusabci/medusa-platform.git
+cd medusa-platform
+uv sync --inexact       # Python 3.13 and the locked dependencies, in .venv
+uv run src/main.py      # start MEDUSA Platform (from any folder)
+uv run pytest tests     # tests
+```
+
+- **`--inexact`** keeps the packages your apps use. A plain `uv sync` removes everything that is not in `uv.lock`, and apps do not declare their dependencies yet.
+- **Your own environment** (venv, conda; Python 3.13): activate it, run `uv pip install -r pyproject.toml`, then `python src/main.py`. The versions then come from the ranges in `pyproject.toml`, not from the lock.
+- **Where files go:**
+  - Platform's internal state goes to `.runtime\`;
+  - your user data goes to `~\MEDUSA\Platform\<account>\`;
+  - to start with no account and fresh settings, set `MEDUSA_HOME` to an empty folder.
+- **Running it as when installed** (one "MEDUSA Platform" process in Task Manager, no console): build the launcher in [medusa-platform-exe](https://github.com/medusabci/medusa-platform-exe) and copy `medusa_platform.exe` into `.venv\Scripts\`.
+- **Apps not yet ported to this version** may expect `src\` to be the working folder: start Platform from there (`cd src`, `uv run main.py`).
+
+
 ## Design principles
 
 MEDUSA© has been designed and developed following three principles: 

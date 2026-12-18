@@ -1,6 +1,0 @@
-Pillow
-pylsl
-jinja2
-requests
-cryptography
-medusa-kernel

@@ -80,7 +80,7 @@ The boundary between phases 0 and 1 is app compatibility:
 | P2 | App manifest v1, loader and packaging | High | Medium | Pending |
 | P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
 | P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
-| P5 | `pyproject.toml` + `uv.lock` on Python 3.13; drop UTF-16 `requirements.txt` | High | Low | Pending |
+| P5 | `pyproject.toml` + `uv.lock` on Python 3.13; drop UTF-16 `requirements.txt`; MEDUSA launcher | High | Medium | Done (signed launcher release: `medusa-platform-exe` X2) |
 | P6 | Tests and CI | High | Medium | Pending |
 | P7 | Versioned account-config schema | — | — | Discarded (merged into P1) |
 | P8 | Isolate Windows dependency behind an `os/` package | — | — | Discarded (merged into P10) |
@@ -527,11 +527,18 @@ In implementation order. Each step is one commit per repo and leaves Platform ru
 - [x] Checked: the real Platform runs inside the launcher from `.venv\Scripts\`, started from an unrelated folder, as one "MEDUSA Platform" process.
 - [ ] Installer (I2–I3): put the launcher in `env\Scripts\medusa_platform.exe`. Shortcuts and the uninstall entry point to it. This is done when the installer is rewritten.
 
-*Step 4 — retire the old files*
-- [ ] Delete `requirements.txt`, `dependencies.txt`, `medusa.bat`, `medusa.exe` and `desktop.ini`.
-- [ ] README: the two supported routes (installer, developer mode) and the developer-mode setup above.
-- [ ] Coordinate with `medusa-installer`, which must read the lock instead of `requirements.txt` (P15 mirror).
-- [ ] Update `AGENTS.md` §2, §8, §10 and §11.
+*Step 4 — retire the old files* (done)
+- [x] Delete `requirements.txt`, `dependencies.txt`, `medusa.bat`, `medusa.exe` and `desktop.ini`.
+- [x] With `requirements.txt` gone, remove the kernel's separate update path, already planned in P15 ("kernel updates arrive only inside Platform releases"):
+  - `check_for_medusa_kernel_updates()` and `update_kernel()` (`pip install` through a `.bat`);
+  - the kernel half of `check_updates()`;
+  - `get_kernel_release_info()`;
+  - the kernel's GitHub releases request at every start.
+
+  Platform updates stay until P15.
+- [x] README: the two supported routes (installer, developer mode) and the developer setup (`uv sync --inexact`, `uv run src/main.py`, `uv run pytest tests`, the launcher in `.venv\Scripts\`).
+- [x] `medusa-installer` already reads `pyproject.toml`, `uv.lock`, `.python-version` and `build_backend\` in its plan (I2).
+- [x] Update `AGENTS.md` §2 (tree, the two ways Platform runs, the launcher), §4, §8 (release with `uv.lock`), §10 and §11, and the root `../AGENTS.md` (launcher, `pyproject.toml` / `uv.lock` as installer inputs).
 
 **Dependencies**
 
@@ -852,7 +859,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 
 **Required changes**
 
-- [ ] Reduce `updates_manager.py` to `updates.py`: check the latest release (background, timeout), show a dialog with the release notes, make sure the local installer is the latest `medusa-installer` release, and launch it with `--update <tag> --path <program_dir()>`. Delete `update_platform()`, `update_kernel()`, `check_for_medusa_kernel_updates()`, `utils.execute_shell_commands()` and `utils.restart()`.
+- [ ] Reduce `updates_manager.py` to `updates.py`: check the latest release (background, timeout), show a dialog with the release notes, make sure the local installer is the latest `medusa-installer` release, and launch it with `--update <tag> --path <program_dir()>`. Delete `update_platform()`, `utils.execute_shell_commands()` and `utils.restart()`. The kernel's update path is already gone (P5 step 4).
 - [ ] Set the AppUserModelID in `system.py` (P10). It must match the shortcuts' (installer I3) so the taskbar groups MEDUSA's windows under one button.
 - [ ] Release process stays a tag + GitHub release, with nothing to build or upload. Release-notes parameters (`@@VERSION_PARAMETERS`) are kept only where something still reads them (e.g. the "what's new" text); `PYTHON_VERSIONS` is replaced by `.python-version` (P5).
 - [ ] Platform: re-check and reinstall missing app dependencies at startup (P2), so they survive an update.
