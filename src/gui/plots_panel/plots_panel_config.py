@@ -1267,8 +1267,8 @@ class PlotsTabConfigWidget(QWidget):
 
 class PlotsPanelConfigDialog(dialogs.MedusaDialog):
 
-    def __init__(self, lsl_config, plots_config_file_path, config,
-                 theme_colors):
+    def __init__(self, lsl_config, plots_config_file_path,
+                 settings_folder, config, theme_colors):
 
         super().__init__(window_title="Real time plots panel configuration",
                          theme_colors=theme_colors,
@@ -1277,6 +1277,7 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
         # Attributes
         self.lsl_config = lsl_config
         self.plots_config_file_path = plots_config_file_path
+        self.settings_folder = settings_folder
         self.config = None
         # Initialize widget with current config
         self.set_config(config)
@@ -1428,7 +1429,7 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
         file_path = file_dialog.getOpenFileName(
             parent=self,
             caption='Open settings file',
-            dir='../config/',
+            dir=gu.existing_folder(self.settings_folder),
             filter='JSON (*.json)')[0]
         if file_path:
             # Exported dashboards have the same format as the saved one
@@ -1448,7 +1449,7 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
         file_path = file_dialog.getSaveFileName(
             parent=self,
             caption='Save settings file',
-            dir='../config/',
+            dir=gu.existing_folder(self.settings_folder),
             filter='JSON (*.json)')[0]
         if file_path:
             config_store.save(file_path, {'tabs': self.get_config()},

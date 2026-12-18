@@ -15,11 +15,13 @@ ui_plots_panel_widget = loadUiType(
 
 class LogPanelWidget(QWidget, ui_plots_panel_widget):
 
-    def __init__(self, medusa_interface, theme_colors):
+    def __init__(self, medusa_interface, data_folder, theme_colors):
         super().__init__()
         self.setupUi(self)
         # Attributes
         self.medusa_interface = medusa_interface
+        # Data folder of the account, where logs are saved by default
+        self.data_folder = data_folder
         self.theme_colors = theme_colors
         self.log_settings = None
         self.undocked = False
@@ -82,9 +84,10 @@ class LogPanelWidget(QWidget, ui_plots_panel_widget):
             """ Opens a dialog to save a configuration file. """
             # Icon images cannot be saved as binary data, only their paths
             fdialog = QFileDialog()
-            path = fdialog.getSaveFileName(fdialog, 'Save log file',
-                                           '../data/',
-                                           'Text (*.txt);; HTML (*.html)')[0]
+            path = fdialog.getSaveFileName(
+                fdialog, 'Save log file',
+                gu.existing_folder(self.data_folder),
+                'Text (*.txt);; HTML (*.html)')[0]
             if path:
                 with open(path, 'w') as f:
                     if path.split('.')[-1] == 'txt':

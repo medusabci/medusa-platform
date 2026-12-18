@@ -15,6 +15,7 @@ import paths
 # MEDUSA IMPORTS
 from gui.qt_widgets.eeg_channel_selection import EEGChannelSelectionPlot
 from gui.qt_widgets.dialogs import MedusaDialog, warning_dialog
+from gui import gui_utils as gu
 
 
 class GeneralChannelSelection(MedusaDialog):
@@ -51,8 +52,9 @@ class GeneralChannelSelection(MedusaDialog):
         List of checkboxes for channel selection.
     """
 
-    def __init__(self, ch_label_field, lsl_cha_info):
-
+    def __init__(self, ch_label_field, lsl_cha_info, settings_folder):
+        # Folder of the account's exported settings (channel sets)
+        self.settings_folder = settings_folder
         super().__init__('MEDUSA Channel Selection',
                          theme_colors=None,
                          width=None, heigh=None,
@@ -95,7 +97,7 @@ class GeneralChannelSelection(MedusaDialog):
         fname = fdialog.getSaveFileName(
             fdialog,
             caption='Save channel selection',
-            dir='../../channelset/',
+            dir=gu.existing_folder(self.settings_folder),
             filter='JSON (*.json)')
         if fname[0]:
             with open(fname[0], 'w', encoding='utf-8') as f:
@@ -155,9 +157,10 @@ class LSLGeneralChannelSelection(GeneralChannelSelection):
     """This class allows you to control the GUI of the general channel
        selection widget."""
     close_signal = Signal(object)
-    def __init__(self, ch_label_field, lsl_cha_info):
+    def __init__(self, ch_label_field, lsl_cha_info, settings_folder):
         super().__init__(ch_label_field=ch_label_field,
-                         lsl_cha_info=lsl_cha_info)
+                         lsl_cha_info=lsl_cha_info,
+                         settings_folder=settings_folder)
 
         # Init table
         self.init_table()
@@ -293,7 +296,7 @@ class LSLGeneralChannelSelection(GeneralChannelSelection):
         fname = fdialog.getOpenFileName(
             fdialog,
             caption='Load Channel Selection',
-            dir='../../channelset/',
+            dir=gu.existing_folder(self.settings_folder),
             filter='JSON (*.json)')
         if fname[0]:
             with open(fname[0], 'r', encoding='utf-8') as f:
@@ -336,11 +339,11 @@ class LSLEEGChannelSelection(GeneralChannelSelection):
 
     close_signal = Signal(object)
 
-    def __init__(self, ch_label_field, lsl_cha_info):
-        print(ch_label_field)
+    def __init__(self, ch_label_field, lsl_cha_info, settings_folder):
         # Call super
         super().__init__(ch_label_field=ch_label_field,
-                         lsl_cha_info=lsl_cha_info)
+                         lsl_cha_info=lsl_cha_info,
+                         settings_folder=settings_folder)
 
         # Initialize interactive selection
         self.channel_set = meeg.EEGChannelSet()
@@ -686,7 +689,7 @@ class LSLEEGChannelSelection(GeneralChannelSelection):
         fname = fdialog.getOpenFileName(
             fdialog,
             caption='Load Channel Selection',
-            dir='../../channelset/',
+            dir=gu.existing_folder(self.settings_folder),
             filter='JSON (*.json)')
 
         if fname[0]:

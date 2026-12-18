@@ -12,6 +12,14 @@ import exceptions
 from gui.themes import themes
 
 # ------------------------------- QT UTILS ----------------------------------- #
+def existing_folder(path):
+    """Creates a folder of the user's data if it does not exist yet, and
+    returns it as a str, e.g. as the start folder of a file dialog."""
+    path = pathlib.Path(path)
+    path.mkdir(parents=True, exist_ok=True)
+    return str(path)
+
+
 def select_entry_combobox_with_text(combobox, entry_text, force_selection=False,
                                     throw_error=False, case_sensitive=True):
     """

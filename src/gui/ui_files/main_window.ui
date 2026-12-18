@@ -65,6 +65,8 @@
      <string>Preferences</string>
     </property>
     <addaction name="menuAction_study_mode"/>
+    <addaction name="separator"/>
+    <addaction name="menuAction_open_data_folder"/>
    </widget>
    <widget class="QMenu" name="menuAbout">
     <property name="title">
@@ -235,6 +237,11 @@
   <action name="menuAction_study_mode">
    <property name="text">
     <string>Activate study mode</string>
+   </property>
+  </action>
+  <action name="menuAction_open_data_folder">
+   <property name="text">
+    <string>Open data folder</string>
    </property>
   </action>
   <action name="menuAction_dev_mode">

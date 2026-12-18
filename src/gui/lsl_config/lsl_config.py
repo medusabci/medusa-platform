@@ -30,13 +30,16 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
     """ Main dialog class of the LSL config panel
     """
     def __init__(self, lsl_config, lsl_config_file_path,
-                 theme_colors=None):
+                 settings_folder, theme_colors=None):
         """ Class constructor
 
         Parameters
         ----------
         lsl_config: list of acquisition.lsl_utils.LSLStreamWrapper
             List with the current working LSL streams
+        settings_folder: pathlib.Path
+            Folder of the account's exported settings (custom labels,
+            channel sets)
         theme_colors: dict
             Dict with the theme colors
         """
@@ -74,6 +77,7 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
             self.init_listwidget_working_streams()
             self.lsl_search(first_search=True)
             self.lsl_config_file_path = lsl_config_file_path
+            self.settings_folder = settings_folder
             # Connect the buttons
             self.setModal(True)
             self.show()
@@ -169,6 +173,7 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
             self.edit_stream_dialog = EditStreamDialog(
                 self.available_streams[sel_item_row],
                 self.lsl_config['working_streams'],
+                self.settings_folder,
                 theme_colors=self.theme_colors)
             self.edit_stream_dialog.accepted.connect(
                 self.on_add_stream_ok)
@@ -189,6 +194,7 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
             self.edit_stream_dialog = EditStreamDialog(
                 self.lsl_config['working_streams'][self.lsl_stream_editing_idx],
                 self.lsl_config['working_streams'],
+                self.settings_folder,
                 editing=True,
                 theme_colors=self.theme_colors)
             self.edit_stream_dialog.accepted.connect(
@@ -322,8 +328,8 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
 
 class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
 
-    def __init__(self, lsl_stream_info, working_lsl_streams, editing=False,
-                 theme_colors=None):
+    def __init__(self, lsl_stream_info, working_lsl_streams,
+                 settings_folder, editing=False, theme_colors=None):
         try:
             # Super call
             super().__init__()
@@ -337,6 +343,7 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
             self.setWindowTitle('Stream settings')
             self.resize(600, 400)
             # Params
+            self.settings_folder = settings_folder
             self.editing = editing
             self.cha_info = None
             # Create a new lsl wrapper object to avoid reference passing
@@ -556,14 +563,16 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
         if self.comboBox_medusa_type.currentData() == 'EEG':
             channel_selection = LSLEEGChannelSelection(
                 self.comboBox_channel_label_field.currentText(),
-                lsl_cha_info=self.cha_info)
+                lsl_cha_info=self.cha_info,
+                settings_folder=self.settings_folder)
             channel_selection.close_signal.connect(self.config_finished)
             channel_selection.exec_()
 
         else:
             channel_selection = LSLGeneralChannelSelection(
                 self.comboBox_channel_label_field.currentText(),
-                lsl_cha_info=self.cha_info)
+                lsl_cha_info=self.cha_info,
+                settings_folder=self.settings_folder)
             channel_selection.close_signal.connect(self.config_finished)
             channel_selection.exec_()
 
@@ -580,26 +589,12 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
         self.update_cha_label()
 
     def load_custom_labels(self):
-        # Save json to test
-        # -------------------------------------------------------------------
-        # desc_channels_field = self.comboBox_desc_channels_field.currentText()
-        # channel_label_field = self.comboBox_channel_label_field.currentText()
-        # # Get selected channels and update cha info
-        # selected_channels_idx = self.get_checked_channels_idx()
-        # sel_cha_info = [self.cha_info[i] for i in selected_channels_idx]
-        # n_cha = len(selected_channels_idx)
-        # l_cha = [info[channel_label_field] for info in sel_cha_info] \
-        #     if channel_label_field is not None else list(range(n_cha))
-        # new_l_cha = dict(zip(l_cha, [str(c) for c in range(n_cha)]))
-        # with open('../config/custom_cha.json', 'w') as f:
-        #     json.dump(new_l_cha, f, indent=4)
-        # -------------------------------------------------------------------
         # Show file dialog
         fdialog = QtWidgets.QFileDialog()
         fname = fdialog.getOpenFileName(
             parent=self,
             caption='Custom labels file',
-            dir='../config/',
+            dir=gu.existing_folder(self.settings_folder),
             filter='Settings (*.json)')[0]
         if fname:
             with open(fname, 'r') as f:

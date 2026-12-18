@@ -33,15 +33,19 @@ ui_plots_panel_widget = loadUiType(
 class AppsPanelWidget(QWidget, ui_plots_panel_widget):
 
     error_signal = Signal(Exception)
+    # The user chose another default folder for recordings
+    recordings_folder_changed = Signal(str)
 
     def __init__(self, apps_manager, working_lsl_streams, app_state, run_state,
-                 medusa_interface, apps_folder, study_mode, dev_mode,
-                 theme_colors):
+                 medusa_interface, apps_folder, recordings_folder, study_mode,
+                 dev_mode, theme_colors):
         super().__init__()
         self.setupUi(self)
         # Attributes
         self.screen_size = self.screen().geometry().size()
         self.apps_manager = apps_manager
+        self.account = apps_manager.accounts_manager.account
+        self.recordings_folder = recordings_folder
         self.working_lsl_streams = working_lsl_streams
         self.app_state = app_state
         self.run_state = run_state
@@ -473,9 +477,9 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
     def install_app(self, checked=None):
         # Get app file
         filt = "MEDUSA app (*.app)"
-        directory = "../"
-        if not os.path.exists(directory):
-            os.makedirs(directory)
+        # Apps downloaded from the market are saved by the browser
+        directory = QStandardPaths.writableLocation(
+            QStandardPaths.DownloadLocation)
         app_file = QFileDialog.getOpenFileName(caption="MEDUSA app",
                                                dir=directory,
                                                filter=filt)[0]
@@ -547,7 +551,8 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         # Select files to exclude
         app_path = os.path.join(self.apps_folder, app_key)
         bundle_files_dialog = AppBundleDialog(
-            app_path, theme_colors=self.theme_colors)
+            app_path, gu.existing_folder(paths.data_dir(self.account)),
+            theme_colors=self.theme_colors)
         if not bundle_files_dialog.exec_():
             return
         included_files = bundle_files_dialog.get_included_files()
@@ -604,9 +609,7 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
     def load_session(self, checked=None):
         # Get app file
         filt = "Session plan (*.session)"
-        directory = "../config"
-        if not os.path.exists(directory):
-            os.makedirs(directory)
+        directory = gu.existing_folder(paths.settings_dir(self.account))
         session_path = QFileDialog.getOpenFileName(caption="Session config",
                                                    dir=directory,
                                                    filter=filt)[0]
@@ -734,6 +737,11 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
     @exceptions.error_handler(scope='general')
     def on_edit_rec_info_dialog_accepted(self, checked=None):
         self.rec_info = self.edit_rec_info_dialog.rec_info
+        # Outside study mode, the chosen folder becomes the default one
+        path = self.rec_info['path']
+        if not self.study_mode and path and path != self.recordings_folder:
+            self.recordings_folder = path
+            self.recordings_folder_changed.emit(path)
 
     @exceptions.error_handler(scope='general')
     def on_edit_rec_info_dialog_rejected(self, checked=None):
@@ -755,12 +763,11 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                     self.toolButton_session_play.setDisabled(False)
                     self.toolButton_session_config.setDisabled(False)
 
-    @staticmethod
-    def get_default_rec_info():
+    def get_default_rec_info(self):
         rec_info = {
             'rec_id': None,
             'file_ext': None,
-            'path': os.path.abspath('../data'),
+            'path': self.recordings_folder,
             'study_id': None,
             'subject_id': None,
             'session_id': None,
@@ -771,8 +778,9 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
 
 class AppBundleDialog(dialogs.MedusaDialog):
 
-    def __init__(self, app_path, theme_colors=None):
+    def __init__(self, app_path, output_folder, theme_colors=None):
         self.app_path = app_path
+        self.output_folder = output_folder
         super().__init__('Package app', theme_colors=theme_colors)
         # Qt window params
         screen_geometry = self.screen().availableGeometry()
@@ -798,8 +806,7 @@ class AppBundleDialog(dialogs.MedusaDialog):
         # Output file selection
         file_layout = QHBoxLayout()
         default_name = f"{os.path.basename(self.app_path)}.zip"
-        default_path = os.path.abspath(
-            os.path.join(os.getcwd(), '../apps/', default_name))
+        default_path = os.path.join(self.output_folder, default_name)
 
         self.file_path_line_edit = QLineEdit(default_path)
         file_layout.addWidget(self.file_path_line_edit)
@@ -1474,7 +1481,8 @@ class ConfigSessionDialog(dialogs.MedusaDialog):
         self.update_session_config(plan=plan)
         # Save file
         filt = "Session plan (*.session)"
-        directory = "../config"
+        directory = gu.existing_folder(paths.settings_dir(
+            self.apps_manager.accounts_manager.account))
         file_path = QFileDialog.getSaveFileName(caption="Session plan",
                                                 dir=directory,
                                                 filter=filt)[0]
@@ -1626,7 +1634,8 @@ class ConfigSessionDialog(dialogs.MedusaDialog):
                             rec_line_edit.setText(new_rec_id)
 
         def on_search_settings_file(self, row_position):
-            directory = "../config"
+            directory = gu.existing_folder(paths.settings_dir(
+                self.apps_manager.accounts_manager.account))
             file = QFileDialog.getOpenFileName(caption="App settings",
                                                dir=directory)[0]
             if file != '':

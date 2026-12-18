@@ -29,11 +29,14 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
     start_session_signal = Signal(list)
 
     def __init__(self, medusa_interface, studies_config_file_path,
-                 theme_colors):
+                 data_folder, studies_folder, theme_colors):
         super().__init__()
         self.setupUi(self)
         # Attributes
         self.medusa_interface = medusa_interface
+        # Data folder of the account, and its default studies folder
+        self.data_folder = data_folder
+        self.studies_folder = studies_folder
         self.theme_colors = theme_colors
         self.undocked = False
         self.selected_item_tree = None
@@ -50,7 +53,8 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         # Initial configuration
         self.studies_config_file_path = studies_config_file_path
         self.studies_panel_config = config_store.load(
-            self.studies_config_file_path, {},
+            self.studies_config_file_path,
+            {'root_path': gu.existing_folder(self.studies_folder)},
             constants.STUDIES_CONFIG_VERSION,
             on_reset=lambda msg: self.medusa_interface.log(
                 msg, style='warning'))
@@ -123,12 +127,9 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
 
     @exceptions.error_handler(scope='studies')
     def set_root_path(self, checked=None):
-        # Get app file
-        directory = "../data"
-        if not os.path.exists(directory):
-            os.makedirs(directory)
+        # Choose the folder that contains the studies
         studies_root_path = QFileDialog.getExistingDirectory(
-            caption="Root path", dir=directory)
+            caption="Root path", dir=gu.existing_folder(self.data_folder))
         self.studies_panel_config['root_path'] = studies_root_path
         self.update_studies_panel()
         self.save_studies_config()

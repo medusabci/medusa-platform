@@ -62,7 +62,7 @@ Execution order:
 |---|---|---|
 | 0 — Foundations, apps still running | P1, P5, P6 (skeleton), P16 | State out of the tree, Platform independent of the CWD, a locked Python 3.13 environment for what runs today (kernel 1.x), tests and CI, a safe web client |
 | 1 — Restructure and ecosystem alignment | P10, P12, P11, P13 | The `medusa_platform` package on kernel 2.0, themed by medusa-style |
-| 2 — Contracts | P14, P2 | Public SDK, manifest v1, installed and workspace apps in their final folders |
+| 2 — Contracts | P14, P2, P17 | Public SDK, manifest v1, installed and workspace apps in their final folders, studies as BIDS datasets |
 | 3 — Distribution | P15 (+ installer mirror), app ports | vNext installable; apps re-published on the market |
 | After vNext | P4 | — |
 
@@ -76,7 +76,7 @@ The boundary between phases 0 and 1 is app compatibility:
 
 | ID | Title | Impact | Effort | Status |
 |----|-------|--------|--------|--------|
-| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | In progress (step 4/6 done) |
+| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | In progress (step 5/6 done) |
 | P2 | App manifest v1, loader and packaging | High | Medium | Pending |
 | P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
 | P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
@@ -92,6 +92,7 @@ The boundary between phases 0 and 1 is app compatibility:
 | P14 | Public app SDK (`medusa_platform.sdk`) and templates | High | Medium | Pending |
 | P15 | One locked environment per major, updated in place by the installer | High | Medium | Pending |
 | P16 | Harden the medusabci.com client (TLS, timeouts) | Medium | Low | Pending |
+| P17 | Studies as BIDS datasets, created by a study wizard | High | High | Pending |
 
 ---
 
@@ -180,9 +181,12 @@ Why these places:
 - Accounts are matched by their server id (`account.json`). If an alias changes on medusabci.com, Platform renames that account's folders at the next sign-in.
 - "Remove account from this PC" deletes only its state folder (settings, installed apps). Its user-data folder, with apps in development and recordings, is never deleted by Platform.
 
-**First sign-in of an account in a new major.** Platform offers two copies. It never moves anything and never imports configs:
-- That account's previous-major workspace into `apps\<major>\`, repointing each app's `.vscode/settings.json` to the new interpreter. Copied apps are listed as incompatible until they are ported (their `requires_platform` still names the old major, P2).
-- Recordings from legacy installs (`~\MEDUSA\v20xx\`) into the account's `recordings\legacy\<version>\`. Legacy installs are left alone; their uninstallers only delete their own folder.
+**First sign-in of an account in a new major.**
+- Platform offers to copy that account's previous-major workspace into `apps\<major>\` (P2). It copies, never moves, and does not import configs.
+- Each app's `.vscode/settings.json` is repointed to the new interpreter.
+- Copied apps are listed as incompatible until they are ported, because their `requires_platform` still names the old major (P2).
+
+**Legacy installs** (`~\MEDUSA\v20xx\`) are left alone, and nothing is copied from them. Their recordings were test data (decided 2026-12-18).
 
 **Content rules:**
 - A `ConfigStore` reads every config with typed defaults and a `config_version`. An unknown version or invalid content is backed up as `<name>.bak`, logged and replaced by defaults. No migrations: a new major starts with fresh configs.
@@ -193,7 +197,7 @@ Why these places:
 
 In implementation order. Each step is one commit and leaves Platform runnable from the repo, smoke-tested with real apps (`AGENTS.md` §11).
 
-Tests cover key functions only (P6): eight tests in total, listed in the steps below.
+Tests cover key functions only (P6), listed in the steps below.
 
 *Step 1 — `paths.py`* (done)
 - [x] `src/paths.py` with the functions above.
@@ -260,12 +264,20 @@ Tests cover key functions only (P6): eight tests in total, listed in the steps b
   - an alias changed on the web renames the account's folders;
   - signing out deletes the session, which otherwise survives a restart with its cookie.
 
-*Step 5 — user data per account*
-- [ ] Recordings and studies default to `recordings_dir(account)` / `studies_dir(account)`; both can be changed per account in Settings.
-- [ ] Dialogs that open in `../data`, `../config`, `../apps/`, `../` or `../../channelset/` open in the account's data folder instead. Affected: `apps_panel.py`, `resources.py`, `studies_panel.py`, `log_panel.py`, `lsl_config.py`, `channel_selection_dialogs.py`, `plots_panel_config.py`.
-- [ ] First sign-in: offer to copy the recordings under `~\MEDUSA\v*\` into `recordings\legacy\<version>\`.
-- [ ] Test: the legacy copy leaves the originals in place.
-- [ ] Add "Open data folder" and "Open logs folder" actions to `gui/settings/` (via `QDesktopServices`, which is cross-platform).
+*Step 5 — user data per account* (done)
+- [x] `paths.settings_dir(account)`: `<alias>\settings\`, for files the user exports (session plans, channel sets, custom labels, dashboards).
+- [x] Recordings default to the account's `recordings_folder` (a new `gui_config` key; default `recordings_dir(account)`). Choosing another folder in the recording dialog, outside study mode, updates it.
+- [x] Studies default to `studies_dir(account)`, created when needed.
+- [x] Dialogs that open in `../data`, `../config`, `../apps/`, `../` or `../../channelset/` open in the account's folders instead (`gui_utils.existing_folder()` creates them when needed):
+  - `settings\`: session plans, channel sets, custom labels, dashboards;
+  - the data folder: logs and packaged apps;
+  - Downloads: installing an `.app`.
+  - The folders are passed into each panel explicitly.
+  - Affected: `apps_panel.py`, `resources.py` (`SaveFileDialog` creates a missing folder), `studies_panel.py`, `log_panel.py`, `lsl_config.py`, `channel_selection_dialogs.py`, `plots_panel_config.py`.
+- [x] Preferences → "Open data folder" (`QDesktopServices`, in `main_window.ui`). "Open logs folder" comes with logging in P10. `gui/settings/` is dead PyQt5 code (step 6).
+- [x] Checked offscreen: the main window builds every panel for a test account with no errors, the default folders are right, and a changed recordings folder is saved on close.
+- Also removed: a debug `print()` in the EEG channel selection, and dead commented-out code that wrote to `../config/`.
+- Not here: app settings Save/Load (`resources.BasicConfigWindow`) is constructed by the apps themselves, so it changes with the SDK (P14).
 
 *Step 6 — repo cleanup and docs*
 - [ ] Remove `data/`, `models/`, `apps/` and `config/` from the repo; useful example configs move to `examples/`.
@@ -816,6 +828,96 @@ Server contract the client relies on (medusa-web, reviewed 2026-12-18):
 
 ---
 
+## P17 — Studies as BIDS datasets, created by a study wizard
+
+**Problem**
+
+- **A study is a free-form folder tree.** It goes study → subject → session, built one element at a time with `CreateElementDialog`, and each element keeps a `data` JSON file. A study with 20 subjects × 3 sessions means 80 dialogs.
+- **Names are free text.** Nothing records which subject, session, task or run a recording belongs to, except where the file happens to be.
+- **File names don't follow the study.** They come from the app's `rec_id` and extension, not from the recording's position in the study. Two runs of the same task can overwrite each other if the user reuses an id.
+- **No BIDS.** Recordings cannot be opened by BIDS tools (MNE-BIDS, EEGLAB, the BIDS validator) or shared as a dataset without renaming everything by hand. Participant data (age, sex, group…) has no table.
+- **The kernel is ready for this, but has no way to write it out.** Kernel 2.0's `Recording` carries a BIDS identity (`BidsInfo`: subject, session, task, acquisition, run, plus participant and scan metadata) and produces the BIDS tables (`channels.tsv`, `electrodes.tsv`, `events.tsv`, sidecar templates). But by design the kernel "does not read or write BIDS dataset trees" (`../medusa-kernel/AGENTS.md` §3). Nothing writes the dataset around the recordings.
+
+**Proposed solution**
+
+A study **is** a BIDS dataset. It follows the kernel 2.0 philosophy:
+- the kernel's BIDS-aligned model is the single source of the BIDS identity and metadata;
+- BIDS names and labels follow the kernel's rules (`BidsInfo.basename()`, labels `[0-9a-zA-Z+]+`, its `bids_schema.json`);
+- nothing MEDUSA-specific is invented where BIDS already has a place for it.
+
+```
+<studies folder>\<study>\                 BIDS dataset root
+├── dataset_description.json              name, authors, BIDSVersion, DatasetType "raw"
+├── participants.tsv + participants.json  one row per subject; columns described in the JSON
+├── README, CHANGES
+├── sub-01\
+│   ├── sub-01_sessions.tsv               per-session metadata (date, notes…)
+│   └── ses-01\
+│       ├── sub-01_ses-01_scans.tsv       one row per run (acq_time…)
+│       └── eeg\ (nirs\, emg\…)           BIDS raw files, written from each Recording
+├── sourcedata\sub-01\ses-01\             MEDUSA's native recording files (any format is allowed here)
+├── code\medusa\                          the study's session plans (task list, app and settings per task)
+└── .bidsignore
+```
+
+- **The study wizard** creates a study from scratch:
+  - name, description and authors (`dataset_description.json`);
+  - the number of subjects and their label scheme (`01…N` zero-padded, or a pasted list);
+  - the number of sessions, or none;
+  - the tasks: each has a BIDS `task` label and the app (and settings) that records it, saved as the study's session plan;
+  - the participant columns (`age`, `sex`, `handedness`, `group`, plus custom ones, described in `participants.json`).
+
+  It writes the whole tree in one go and validates every label with the kernel's rules before creating anything. The wizard can later **add** subjects and sessions to an existing study.
+- **The studies panel** reads the dataset, not a folder convention.
+  - The tree is study → `sub-` → `ses-` → runs. Task, acquisition and run are file-level entities, not folders.
+  - Participant and session metadata are edited in tables that write `participants.tsv` and `sessions.tsv`.
+  - The `data` JSON files and `CreateElementDialog` go away. Folders without `dataset_description.json` are not shown as studies, and are never modified.
+- **Recording in study mode.**
+  - Selecting a session (and a task from its plan) gives the app a complete `BidsInfo`: subject, session, task, the participant's row, and the next free `run`.
+  - The recording is named by `Recording.bids_basename()`. The run index is computed from the files already there, so a run never overwrites another.
+  - Each run is saved natively in `sourcedata\` and as BIDS raw files in `sub-XX\ses-YY\<datatype>\`. Its row is added to `scans.tsv`.
+- **The BIDS raw writer lives in Platform's study layer.** The kernel keeps its scope: BIDS-aligned model and projections, no dataset trees.
+  - It writes a run's data in a BIDS-accepted format (BrainVision or EDF, see open questions), plus the sidecar JSON, `channels.tsv`, `electrodes.tsv`, `coordsystem.json` and `events.tsv`.
+  - All of these come from the kernel's projections (`ChannelSet` tables, `Events`, `sidecar_template()`), never from code that duplicates them.
+- **No migration** (decision #1). Old free-form studies stay on disk untouched; they are simply not BIDS studies.
+
+**Required changes**
+
+- [ ] Decide the open questions below.
+- [ ] Study layer (`studies/` in the package):
+  - create a dataset (tree, `dataset_description.json`, `participants.tsv/.json`, `README`, `.bidsignore`);
+  - add subjects and sessions;
+  - read the tree back;
+  - compute the next run.
+- [ ] BIDS raw writer for one run in the study layer: data file, sidecar JSON, `channels.tsv`, `electrodes.tsv`, `coordsystem.json`, `events.tsv`, and the `scans.tsv` row, all from the kernel's projections.
+- [ ] Study wizard dialog (`.ui` in Qt Designer).
+- [ ] Rewrite the studies panel on the study layer: tree from the dataset, and participant and session tables. Delete `CreateElementDialog` and the `data` files.
+- [ ] Study mode passes a `BidsInfo` to the app through the SDK (P14). The app's recording is named and saved by Platform (native in `sourcedata\`, BIDS raw beside it), and `scans.tsv` is updated.
+- [ ] Session plans become the study's task plan (`code\medusa\`). The `*.session` lookup in `set_rec_info()` goes away.
+- [ ] Tests (key functions):
+  - a created study passes the BIDS validator, or the kernel schema checks if the validator is not available;
+  - the next run never reuses an existing run's name;
+  - adding subjects never touches existing ones.
+- [ ] Document studies in `medusa-docs`. Open a mirror in `medusa-analyzer` to open BIDS studies.
+
+**Dependencies**
+
+- P12: recordings are kernel `Recording`s with a `BidsInfo`.
+- P14: the SDK passes the study context to apps and lets Platform save their recordings.
+- P1 step 5: per-account `studies\` folder.
+
+**Decided**
+
+- The BIDS writing (run files and dataset files) lives in Platform, not in the kernel. The kernel keeps its scope: model and projections only.
+
+**Open questions**
+
+- Which BIDS raw format for EEG/EMG: BrainVision (`pybv`, a small MNE-ecosystem writer) or EDF/BDF? BIDS accepts both for EEG. NIRS needs SNIRF.
+- Should BIDS raw files be written at every recording, or exported on demand ("Export study to BIDS")? Proposed: at every recording, so the study is always a valid dataset; the native file in `sourcedata\` keeps everything MEDUSA-specific.
+- Run the official BIDS validator (a Deno/JS tool) from Platform, or only the kernel's schema checks?
+
+---
+
 ## Discarded entries
 
 - **P3: Versioned `.zip` package format.** Merged into P2. A package is an app folder with `manifest.json` at its root, so `manifest_version` versions both. vNext rejects unsupported versions instead of keeping an `n-2` chain of migrations.
@@ -831,9 +933,10 @@ Server contract the client relies on (medusa-web, reviewed 2026-12-18):
 |---|---|---|
 | `../TODO.md` | E1 (locations settled in P1: program per major in `%LOCALAPPDATA%\Programs\MEDUSA\Platform\`, or `Program Files` per machine on request; internal state per major in `%LOCALAPPDATA%\MEDUSA\Platform\` in both scopes; user data in `~\MEDUSA\Platform\<account>\`; state and user data per MEDUSA account, workspace apps also per major, recordings and studies shared by all majors), E2 (no `channel` / `requires_kernel`, workspace apps, no transition), E4 (uv install, lock as input, launcher), E5 (`requires_platform` only), E6 (reuse the kernel CI) | P1, P2, P15, P6 |
 | `medusa-kernel` | Live mode for plot engines (append / window / blitting) | P13 |
+| `medusa-analyzer` | Open BIDS studies created by Platform | P17 |
 | `medusa-style` | Public QSS-addendum hook; upstream reusable selectors from `style.css` | P11 |
 | `medusa-installer` | **Written:** [`../medusa-installer/TODO.md`](../medusa-installer/TODO.md) I1–I7 (custom wizard on PySide6 + medusa-style, uv, per-user, three modes, safe uninstall, reproducible build). Pending: its `AGENTS.md` | P15, P11 |
 | `medusa-platform-exe` | Retirement | P15 |
 | `medusa-web` | Manifest v1 validation on upload; `requires_platform` in the versions API. Found in the 2026-12-18 review: `/get-medusa-apps-versions/` returns private apps' versions to anyone who knows their id (filter by the session's access); licences carry `used` and `expiration_date`, but `used` is never set and `expiration_date` is never checked; keep counting Platform starts when update checks become daily | P2, P16 |
-| `medusa-docs` | SDK reference, manifest v1, package layers, 1.x → vNext porting guide | P2, P14 |
+| `medusa-docs` | SDK reference, manifest v1, package layers, 1.x → vNext porting guide, BIDS studies | P2, P14, P17 |
 | Each app repo | Port to SDK + kernel 2.0; `_dev` folders → Git branches; Unity builds out of Git | P14, P2, P4 |

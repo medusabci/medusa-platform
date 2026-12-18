@@ -156,6 +156,12 @@ def studies_dir(account: str) -> Path:
     return data_dir(account) / 'studies'
 
 
+def settings_dir(account: str) -> Path:
+    """Files the account exports: session plans, channel sets, custom labels,
+    dashboards."""
+    return data_dir(account) / 'settings'
+
+
 def legacy_account_dir(account: str) -> Path:
     """src/accounts/<account>/, where the account's apps (apps/) and their
     registry (apps_config.json) still live, because apps are imported by a

@@ -24,7 +24,7 @@ class PlotsPanelWidget(QWidget):
     """ This widget implements the logic behind the plots panel.
     """
     def __init__(self, lsl_config, plot_state, medusa_interface,
-                 plots_config_file_path, theme_colors):
+                 plots_config_file_path, settings_folder, theme_colors):
         super().__init__()
 
         # Attributes
@@ -55,6 +55,8 @@ class PlotsPanelWidget(QWidget):
         self.set_up_tool_bar_plot()
         # Initial configuration: the list of tabs, or None without dashboard
         self.plots_config_file_path = plots_config_file_path
+        # Folder of the account's exported settings (dashboards)
+        self.settings_folder = settings_folder
         self.plots_panel_config = config_store.load(
             self.plots_config_file_path, {'tabs': []},
             constants.PLOTS_CONFIG_VERSION,
@@ -143,6 +145,7 @@ class PlotsPanelWidget(QWidget):
             plots_panel_config.PlotsPanelConfigDialog(
                 self.lsl_config,
                 self.plots_config_file_path,
+                self.settings_folder,
                 config=self.plots_panel_config,
                 theme_colors=self.theme_colors)
         self.plots_panel_config_dialog.accepted.connect(

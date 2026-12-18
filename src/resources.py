@@ -714,9 +714,10 @@ class SaveFileDialog(dialogs.MedusaDialog):
         self.rec_streams_info = rec_streams_info
         self.app_ext = app_ext
         self.allowed_formats = allowed_formats
-        # Check path
-        if not os.path.exists(self.rec_info['path']):
-            self.rec_info['path'] = os.path.abspath('../data')
+        # The recordings folder of the account, or the one chosen for this
+        # recording, may not exist yet
+        if self.rec_info['path']:
+            os.makedirs(self.rec_info['path'], exist_ok=True)
         # Check recording id
         if self.rec_info['rec_id'] is None or \
                 len(self.rec_info['rec_id']) == 0:

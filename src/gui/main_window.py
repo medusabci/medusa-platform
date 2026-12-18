@@ -7,7 +7,7 @@ import datetime
 import sys
 
 # EXTERNAL MODULES
-from PySide6.QtCore import QByteArray
+from PySide6.QtCore import QByteArray, QUrl
 from PySide6.QtGui import *
 
 # MEDUSA
@@ -176,6 +176,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             'study_mode': False,
             'dev_mode': False,
             'theme': 'dark',
+            # Default folder for recordings. None: paths.recordings_dir()
+            'recordings_folder': None,
         }
 
     @exceptions.error_handler(scope='general')
@@ -324,6 +326,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.studies_panel_widget = studies_panel.StudiesPanelWidget(
                 self.medusa_interface,
                 self.accounts_manager.config_file(constants.STUDIES_CONFIG_FILE),
+                paths.data_dir(self.accounts_manager.account),
+                paths.studies_dir(self.accounts_manager.account),
                 self.theme_colors)
             self.studies_panel_widget.selection_signal.connect(
                 self.on_studies_panel_selection)
@@ -382,6 +386,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Instantiate Log layout
         self.log_panel_widget = log_panel.LogPanelWidget(
             self.medusa_interface,
+            paths.data_dir(self.accounts_manager.account),
             self.theme_colors)
         # Clear layout
         while self.box_log_panel.layout().count():
@@ -463,12 +468,16 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.run_state,
             self.medusa_interface,
             self.apps_manager.apps_folder,
+            self.gui_config['recordings_folder'] or
+            str(paths.recordings_dir(self.accounts_manager.account)),
             self.gui_config['study_mode'],
             self.gui_config['dev_mode'],
             self.theme_colors)
         # Connect signals
         self.apps_panel_widget.error_signal.connect(
             self.handle_exception)
+        self.apps_panel_widget.recordings_folder_changed.connect(
+            self.on_recordings_folder_changed)
         # Clear layout
         while self.box_apps_panel.layout().count():
             child = self.box_apps_panel.layout().takeAt(0)
@@ -481,6 +490,10 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.apps_panel_widget.toolButton_app_undock.clicked.connect(
             self.undock_apps_panel)
 
+    def on_recordings_folder_changed(self, folder):
+        # Saved with the rest of the GUI config when Platform closes
+        self.gui_config['recordings_folder'] = folder
+
     @exceptions.error_handler(scope='general')
     def set_up_plots_panel(self):
         # Create widget
@@ -489,6 +502,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.plot_state,
             self.medusa_interface,
             self.accounts_manager.config_file(constants.PLOTS_CONFIG_FILE),
+            paths.settings_dir(self.accounts_manager.account),
             self.theme_colors)
         # Clear layout
         while self.box_plots_panel.layout().count():
@@ -547,6 +561,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         #     self.set_light_theme)
         self.menuAction_study_mode.triggered.connect(
             self.change_study_mode)
+        self.menuAction_open_data_folder.triggered.connect(
+            self.open_data_folder)
         # Lab streaming layer
         self.menuAction_lsl_doc.triggered.connect(
             self.open_lsl_doc)
@@ -583,6 +599,14 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.gui_config['theme'] = 'light'
         self.set_theme()
         self.reset_panels()
+
+    @exceptions.error_handler(scope='general')
+    def open_data_folder(self, checked=None):
+        """Opens the account's data folder (recordings, studies, apps in
+        development, exported settings) in the file explorer."""
+        folder = gu.existing_folder(
+            paths.data_dir(self.accounts_manager.account))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     @exceptions.error_handler(scope='general')
     def change_study_mode(self, checked=None):
@@ -707,6 +731,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             lsl_config.LSLConfigDialog(
                 self.lsl_config,
                 self.accounts_manager.config_file(constants.LSL_CONFIG_FILE),
+                paths.settings_dir(self.accounts_manager.account),
                 theme_colors=self.theme_colors)
         self.lsl_config_window.accepted.connect(self.set_lsl_streams)
         self.lsl_config_window.rejected.connect(self.reset_lsl_streams)
