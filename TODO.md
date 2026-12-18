@@ -1,0 +1,787 @@
+# TODO — medusa-platform
+
+Plan for **Platform vNext**: one coordinated breaking release that moves Platform onto medusa-kernel 2.0 and medusa-style, followed by the continuous backlog. Statuses reflect this proposal. Nothing is `Agreed` yet.
+
+> Component context: [`AGENTS.md`](AGENTS.md). Global conventions and the template for this document: [`../AGENTS.md`](../AGENTS.md) §5.
+> Cross-cutting entries: [`../TODO.md`](../TODO.md). Kernel roadmap: [`../medusa-kernel/TODO.md`](../medusa-kernel/TODO.md).
+
+---
+
+## Release strategy and target architecture
+
+**Why one breaking release.** medusa-kernel 2.0 is a clean break with no 1.x compatibility. Every kernel module Platform imports today is gone: `components`, `meeg`, `ecg`, `emg`, `nirs`, `settings_schema`, `transforms`, `local_activation`, `connectivity`, `plots.head_plots` and `utils` (see P12). Platform's app base class (`resources.AppSkeleton`) is built on those types, so **every app has to be ported anyway**. vNext uses that: all contract breaks land in this one release, and the plan drops everything that exists only to smooth a transition.
+
+Guiding decisions. Each one simplifies the plan, so challenge these first:
+
+1. **Clean break, side-by-side across majors.** No back-compat shims, grace periods or chained migrations of manifests, bundles or configs. vNext installs as a new major next to the previous one, which keeps working until the user removes it. User data (recordings, studies, the user's own apps) is never modified.
+2. **Clear ownership.** The kernel owns algorithms, the data model, the recording format, plot engines and reusable widgets. medusa-style owns the whole visual identity: QSS, palette, fonts, icons and brand images. Platform owns orchestration only: LSL acquisition, app lifecycle, sessions and studies, the plots dashboard, and a small QSS addendum for Platform-only widgets. When Platform needs something reusable, it goes upstream instead of being written locally.
+3. **Two ways to run Platform, and `pip install` is not one of them.**
+   - Users run the installer. Developers clone the repo, create the environment they want, and run Platform from the checkout (*developer mode*).
+   - Platform is a Python package (`medusa_platform`, src-layout, `pyproject.toml` + `uv.lock`, Python 3.13) only so it can be installed in editable mode, running in place from `src\`. It never depends on the current working directory.
+   - A small build backend in the repo refuses every other kind of build, so `pip install` fails with a message pointing to the two supported routes (P5).
+   - It is not published on PyPI, and no wheel is built. An install is the GitHub release's source tree plus an environment built from its `uv.lock` with `uv sync`, exactly as in developer mode.
+   - A release stays what it is today: a tag + GitHub release.
+4. **One public surface for apps, stable within a major:** `medusa_platform.sdk`, plus kernel and medusa-style. Creating and customizing experiments is MEDUSA's main purpose, so the SDK is treated as a product with a stability promise (P14). Everything else in Platform is internal and free to change.
+5. **One locked environment per major, never modified by Platform itself.** Each major has its own Python and its own environment, built from its `uv.lock`. Nothing is shared between majors. Platform never runs `pip` on its own dependencies. The installer applies updates within a major from the release lockfile, with Platform closed (P15).
+6. **Unchanged in vNext:** the Platform ↔ Unity TCP protocol (existing `unity/` builds keep working; only their Python side is ported) and the panel structure of the GUI.
+
+Target layout:
+
+```
+medusa-platform/
+├── pyproject.toml, uv.lock          ← single source of truth for dependencies (P5)
+├── build_backend/                   ← editable installs only; refuses `pip install` (P5, P10)
+├── src/medusa_platform/
+│   ├── __main__.py                  ← entry point: `python -m medusa_platform` / gui-script (P10, P15)
+│   ├── paths.py                     ← every runtime location (P1)
+│   ├── system.py                    ← the only OS-specific module (P10)
+│   ├── sdk/                         ← PUBLIC app API (P14)
+│   ├── apps/                        ← manifest, loader, packaging (P2)
+│   ├── accounts/                    ← accounts, session, web API client (P1, P16)
+│   ├── acquisition/                 ← LSL → kernel ChannelSet / Recorder (P12)
+│   ├── tcp/                         ← protocol unchanged
+│   ├── updates.py                   ← check + hand off to the installer (P15)
+│   ├── templates/                   ← app templates written against the SDK (P14)
+│   └── gui/                         ← panels; platform.qss addendum only (P11, P13)
+├── tests/                           ← (P6)
+└── .runtime/                        ← gitignored runtime state of a source checkout (P1)
+```
+
+Execution order:
+
+| Phase | Entries, in order | Outcome |
+|---|---|---|
+| 0 — Foundations, apps still running | P1, P5, P6 (skeleton), P16 | State out of the tree, Platform independent of the CWD, a locked Python 3.13 environment for what runs today (kernel 1.x), tests and CI, a safe web client |
+| 1 — Restructure and ecosystem alignment | P10, P12, P11, P13 | The `medusa_platform` package on kernel 2.0, themed by medusa-style |
+| 2 — Contracts | P14, P2 | Public SDK, manifest v1, installed and workspace apps in their final folders |
+| 3 — Distribution | P15 (+ installer mirror), app ports | vNext installable; apps re-published on the market |
+| After vNext | P4, P6 (coverage ratchet) | — |
+
+The boundary between phases 0 and 1 is app compatibility:
+- Phase 0 changes nothing that apps import, so every step is smoke-tested with real apps (`AGENTS.md` §11).
+- From P10 on, existing apps stop running until they are ported, because P10 renames the modules they import (`resources`, `constants`, `gui`, `tcp`) and P12 replaces the kernel types they build on. The templates are the test apps from then on.
+
+---
+
+## Tracking table
+
+| ID | Title | Impact | Effort | Status |
+|----|-------|--------|--------|--------|
+| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | Pending |
+| P2 | App manifest v1, loader and packaging | High | Medium | Pending |
+| P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
+| P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
+| P5 | `pyproject.toml` + `uv.lock` on Python 3.13; drop UTF-16 `requirements.txt` | High | Low | Pending |
+| P6 | Tests and CI | High | Medium | Pending |
+| P7 | Versioned account-config schema | — | — | Discarded (merged into P1) |
+| P8 | Isolate Windows dependency behind an `os/` package | — | — | Discarded (merged into P10) |
+| P9 | Rename `cont_rec/continious_recording.py` | — | — | Discarded (superseded by P12) |
+| P10 | Restructure as the `medusa_platform` package (src-layout, CWD-independent) | High | Medium | Pending |
+| P11 | Adopt medusa-style as the single styling source | High | Medium | Pending |
+| P12 | Port the core to medusa-kernel 2.0 (data model, recording, settings) | High | High | Pending |
+| P13 | Rebuild real-time plots on kernel plot engines | High | High | Pending |
+| P14 | Public app SDK (`medusa_platform.sdk`) and templates | High | Medium | Pending |
+| P15 | One locked environment per major, updated in place by the installer | High | Medium | Pending |
+| P16 | Harden the medusabci.com client (TLS, timeouts) | Medium | Low | Pending |
+
+---
+
+## P1 — Runtime state out of the source tree
+
+**Problem**
+
+- Code and state share the repo tree: `data/`, `models/`, `apps/`, `config/` (with personal files such as `asd.json`) and `src/accounts/<user>/` (configs, cloned apps, loose files). `apps/` vs `src/accounts/<user>/apps/` is ambiguous.
+- Installs mix code, venv, configs and recordings in `~\MEDUSA\<vXXXX>\`, and the uninstaller deletes that folder recursively, recordings included.
+- Paths are relative to the CWD (`'accounts'`, `'../version'`, …), so the launcher must `cd src`.
+- Accounts and session are pickled, including a live `requests.Session`. The files are fragile across library versions, and `pickle.load` on a user-writable file runs arbitrary code. `on_login()` stores every account under the literal key `'alias'`.
+- Account folders are named by alias, which can be changed on medusabci.com, so a renamed account loses its folder. "Delete account" (`on_delete_account()`) removes `accounts/<alias>/` recursively, including the apps in development cloned there.
+- The config JSONs have no version, so a field change surfaces as a `KeyError`.
+
+**Proposed solution**
+
+Three locations, chosen by who owns the content, each with a single writer. Internal state and user data are kept **per MEDUSA account** (`<account>` = the account's alias on medusabci.com), not per Windows user. For a major `v2027`:
+
+```
+PROGRAM: one per major, managed by the installer. The install scope picks the root:
+  per-user (default, no admin):  %LOCALAPPDATA%\Programs\MEDUSA\Platform\v2027\
+  per-machine (admin):           C:\Program Files\MEDUSA\Platform\v2027\
+  
+  Tree
+  ├── python\                                   CPython 3.13 for this major
+  ├── src\medusa_platform\                      Platform's code, runs in place (editable install)
+  ├── pyproject.toml, uv.lock, build_backend\   what env\ is built from
+  ├── install.json                              "installed" marker: version, date, scope
+  ├── env\                                      locked environment (`uv sync`)
+  │   └── Scripts\medusa_platform.exe           launcher, generated by `uv sync` (P15)
+  ├── medusa_installer.exe                      copy of the installer, for updates and uninstall
+  └── install.log, uv-cache\                    installer log, uv's download cache
+
+INTERNAL STATE: one per major and Windows user, written by Platform. Same in both scopes:
+  %LOCALAPPDATA%\MEDUSA\Platform\v2027\
+  ├── session.json                              the signed-in account: user info + token; deleted on sign-out
+  ├── accounts\<account>\                       one per MEDUSA account used on this PC
+  │   ├── account.json, *_config.json           server id, alias, name (no token); settings
+  │   └── apps\<app_id>\                        installed market apps, licensed to this account (P2)
+  └── logs\, cache\
+
+USER DATA: owned by the user, visible, one folder per MEDUSA account. Same in both scopes:
+  %USERPROFILE%\MEDUSA\Platform\<account>\
+  ├── apps\v2027\                               this account's workspace for this major (P2)
+  ├── recordings\                               shared by all majors; folder changeable in Settings
+  └── studies\                                  shared by all majors; folder changeable in Settings
+```
+
+| Location | Written by | On uninstall |
+|---|---|---|
+| Program | the installer; Platform only adds app dependencies to `env\` (P2) | removed |
+| Internal state | Platform | kept, unless the user ticks "also remove settings and installed apps" |
+| User data | the user | never touched, not even by "remove account from this PC" |
+
+**Install scope.** The installer asks; per-user is the default, per-machine is for IT-managed PCs (e.g. AppLocker rules that block executables in user folders). The scope changes only the program root, so Platform has no scope-specific logic. As with any `Program Files` app, a per-machine install needs administrator rights to change the program folder: updates (P15) and app-dependency installs (P2).
+
+Why these places:
+- **Program in `%LOCALAPPDATA%\Programs`:** Windows' standard per-user install folder (python.org, VS Code). No admin rights, never synced by OneDrive.
+- **State apart from the program, in the same place in both scopes:** `Program Files` is read-only for standard users, and making it writable would let any user change code that administrators run, and would share session tokens between users. One location gives one `state_dir()`; one writer per folder lets updates replace the program freely, and resetting Platform is deleting the state folder. It is per major because configs and installed apps depend on the SDK version, and hidden because it is Platform's bookkeeping (session token included).
+- **`Local`, never `Roaming`:** roaming profiles copy `Roaming` at every logon.
+- **User data in the profile root, not `Documents`:** policies often redirect `Documents` to OneDrive, which would upload patient EEG without anyone deciding to. `~\MEDUSA\` is the ecosystem's folder (`Platform\`, later e.g. `Analyzer\`) and the same path on Linux and macOS (MNE does the same with `~/mne_data`). Backups are the lab's responsibility; the recordings folder can be moved in Settings.
+- **Per MEDUSA account, not per Windows user:**
+  - Lab PCs are often shared under one Windows user, and each member signs in to their own MEDUSA account with their own apps in development.
+  - App access is granted per account on medusabci.com: public apps, and private apps for their owner and the users they authorize. Each download's licence only installs under the account it was issued to.
+  - So installed apps, workspace apps, settings, recordings and studies are all per account. A member never sees another member's apps; sharing an app goes through Git or the market (a private app with authorized users).
+  - This separation is organizational, not a security boundary. Anyone using that Windows user can open the folders. Labs that need isolation give each member their own Windows user, and the same layout then applies per Windows user.
+- **Workspace apps per major; recordings and studies shared by all majors:**
+  - An app is written against one major's SDK. Porting it to a new major must not break it in the previous one, which may be running a study.
+  - Each copy's `.vscode/settings.json` points at its own major's interpreter (P14).
+  - Recordings and studies are data, not code. They do not depend on Platform's version (the kernel versions the recording format inside each file), so every major sees all of them.
+
+**`paths.py`** is the only code that knows a location; no path strings appear anywhere else:
+- `program_dir()`: the folder that holds `src\`, found from the module's own location. That is the repo root in a checkout and the program folder when installed (same shape), regardless of where the virtual environment is. Never hardcoded; Platform only reads from it.
+- `resource(*parts)`: files shipped with the code (`.ui`, images, CSS).
+- `state_dir()`: `%LOCALAPPDATA%\MEDUSA\Platform\<major>\` (via `platformdirs`), with `session_file()`, `account_dir(account)`, `installed_apps_dir(account)`, `logs_dir()` and `cache_dir()`.
+- `data_dir(account)`: `~/MEDUSA/Platform/<account>`, with `workspace_apps_dir(account)` (`apps\<major>\`), `recordings_dir(account)` and `studies_dir(account)`. The last two are changeable per account.
+- `MEDUSA_HOME` overrides every root (tests, power users).
+- Two modes, nothing else:
+  - **Installed:** `install.json` exists in the program folder. A `pyproject.toml` cannot be the test, because installs have one too.
+  - **Developer mode:** no `install.json`. State goes to `<repo>/.runtime/`, and user data is the real `~/MEDUSA/Platform`.
+  - pip cannot create a third kind of copy (P5's build backend refuses). From P10 on, Platform also refuses to start, with an error, if its code is not in a `src\` folder next to a `pyproject.toml`.
+
+**Accounts.**
+- One account is signed in at a time (`session.json`). Restarting Platform keeps it signed in, which also allows offline use.
+- Signing out deletes the token, so switching to another member's account always asks for their password. The server cannot revoke a token; changing the password does (P16).
+- Accounts are matched by their server id (`account.json`). If an alias changes on medusabci.com, Platform renames that account's folders at the next sign-in.
+- "Remove account from this PC" deletes only its state folder (settings, installed apps). Its user-data folder, with apps in development and recordings, is never deleted by Platform.
+
+**First sign-in of an account in a new major.** Platform offers two copies. It never moves anything and never imports configs:
+- That account's previous-major workspace into `apps\<major>\`, repointing each app's `.vscode/settings.json` to the new interpreter. Copied apps are listed as incompatible until they are ported (their `requires_platform` still names the old major, P2).
+- Recordings from legacy installs (`~\MEDUSA\v20xx\`) into the account's `recordings\legacy\<version>\`. Legacy installs are left alone; their uninstallers only delete their own folder.
+
+**Content rules:**
+- A `ConfigStore` reads every config with typed defaults and a `config_version`. An unknown version or invalid content is backed up as `<name>.bak`, logged and replaced by defaults. No migrations: a new major starts with fresh configs.
+- Accounts and session are JSON (`account.json`, `session.json`) holding user info and a token, never pickled objects. Token hardening is P16.
+- The repo drops `data/`, `models/`, `apps/` and `config/`; useful example configs move to `examples/`.
+
+**Required changes**
+
+In implementation order. Each step is one commit and leaves Platform runnable from the repo, smoke-tested with real apps (`AGENTS.md` §11).
+
+*Step 1 — `paths.py`*
+- [ ] `src/paths.py` with the functions above.
+  - Pure functions: they only build paths, and whoever writes a file creates its folders.
+  - Account names are checked against the web's alias rule (letters, digits, `_`), so a bad alias can never point outside its folder.
+  - In a source checkout, the major is a constant until P5 gives the project a version.
+- [ ] `tests/test_paths.py`, plus a `tests/conftest.py` that puts `src/` on the import path until P10. Cover checkout and installed modes (simulated `install.json`), `MEDUSA_HOME`, reading the major from the version, and rejected account names.
+- [ ] Add `.runtime/` to `.gitignore`.
+
+*Step 2 — packaged files without the CWD*
+- [ ] `paths.resource(*parts)`; P10 re-implements it with `importlib.resources`.
+- [ ] Use it for `constants.IMG_FOLDER` and `STYLE_FILE`, every `loadUiType('gui/ui_files/…')`, the `os.getcwd()` uses in `gui/qt_widgets/dialogs.py` and `gui/gui_utils.py`, and the splash image in `main_window.py`.
+- [ ] Read `version` and `requirements.txt` from `program_dir()` instead of `'../version'` / `'../requirements.txt'`. P10 and P15 delete both reads.
+
+*Step 3 — `ConfigStore`*
+- [ ] `config_store.py`: `load(name, defaults, version)` / `save()` with backup-and-reset, with tests.
+- [ ] Port the five `*_config.json` readers to it. The files stay where they are until step 4.
+
+*Step 4 — accounts and session on JSON*
+- [ ] Rewrite `accounts_manager.py` on JSON:
+  - `session.json` for the signed-in account and `account.json` per account.
+  - Accounts are matched by server id, and their folders are renamed when the alias changes.
+  - Fix the `'alias'` key bug.
+- [ ] "Remove account from this PC" deletes only `account_dir(account)` and `installed_apps_dir(account)`, never `data_dir(account)`. Replace `on_delete_account()`.
+- [ ] Configs move to `account_dir(account)`, and `wrap_path()` is deleted.
+- [ ] Apps stay in `src/accounts/<alias>/apps/` until P2: a temporary `paths.legacy_apps_dir(account)` for file operations, and the unchanged module prefix `accounts.<alias>.apps` for imports.
+- [ ] Platform now starts from any folder: `python src/main.py` works from the repo root.
+
+*Step 5 — user data per account*
+- [ ] Recordings and studies default to `recordings_dir(account)` / `studies_dir(account)`; both can be changed per account in Settings.
+- [ ] Dialogs that open in `../data`, `../config`, `../apps/`, `../` or `../../channelset/` open in the account's data folder instead. Affected: `apps_panel.py`, `resources.py`, `studies_panel.py`, `log_panel.py`, `lsl_config.py`, `channel_selection_dialogs.py`, `plots_panel_config.py`.
+- [ ] First sign-in: offer to copy the recordings under `~\MEDUSA\v*\` into `recordings\legacy\<version>\`.
+- [ ] Add "Open data folder" and "Open logs folder" actions to `gui/settings/` (via `QDesktopServices`, which is cross-platform).
+
+*Step 6 — repo cleanup and docs*
+- [ ] Remove `data/`, `models/`, `apps/` and `config/` from the repo; useful example configs move to `examples/`.
+- [ ] Update the tree in `AGENTS.md` §2 and the pitfalls in §10, and document the layout in `medusa-docs`.
+
+Moved to P2, because the current loader imports apps by a module name built from their folder: relocating installed and workspace apps, and copying the workspace on a new major.
+
+**Dependencies**
+
+- None inside Platform.
+  - P1 goes first, before P5 and P10, so every step can still be checked with real apps (see *Execution order*).
+  - Step 2 makes packaged files CWD-independent without the package restructure.
+- `../TODO.md` E1 (this entry settles the locations, so E1 must be updated to match) and E4 (the installer must stop creating the old folders).
+
+**Decided**
+
+- Install scope: the installer asks; per-user by default, per-machine on request. It changes only the program root.
+- Internal state is always in `%LOCALAPPDATA%\MEDUSA\Platform\<major>\`, separate from the program.
+- User data is in `~/MEDUSA/Platform`, also for source checkouts (only their state goes to `.runtime/`).
+- Internal state and user data are per MEDUSA account, not per Windows user (shared lab PCs).
+- Workspace apps are per account and major (`<account>\apps\<major>\`); recordings and studies are per account and shared by all majors.
+
+---
+
+## P2 — App manifest v1, loader and packaging
+
+**Problem**
+
+- The manifest (`info`) has no schema or version, and nothing validates it. In this workspace `cvep_keyboard/`, `cvep_speller/` and `ssvep_speller_dev/` all declare `"id": "cvep_speller"`, and `oddball/` declares `"id": "gonogo"`. The folder name ends up as the key, not the id.
+- Compatibility is an exact string match (`info['target'] != release_info['version']`), so an app cannot say "works on v2025 and later".
+- Apps are imported as `accounts.<user>.apps.<app>.main` (`apps_panel.get_app_module()`). This only works while the CWD is `src/` and the apps live inside the source tree.
+- Stable and dev versions of an app are separate folders (`rcp/` vs `rcp_dev/`) that the loader cannot relate to each other.
+- Users customize an app by editing its installed copy in place. Getting a newer version from the market means uninstalling and reinstalling (`install_app_bundle()` refuses an id that is already installed), which discards those edits.
+- `install_app_dependencies()` writes a `.bat` that activates `venv\Scripts\activate` and runs `pip install -r` with no constraints. A conflicting version only logs a warning. Most apps ship an empty `requirements.txt`.
+- The package format has two undocumented layers. `package_app()` writes a plain zip of the selected files, which is uploaded to the market. `install_app_bundle()` reads a different container from the market: a `token` plus a Fernet-encrypted `app` zip whose key comes from `/get-license-key/`. Neither layer is versioned or tested.
+
+**Proposed solution**
+
+One small contract, validated in one place, replaces `info`, `target`, the `_dev` folders and the separate package-format version (old P3).
+
+`manifest.json` at the app root:
+
+| Field | Meaning |
+|---|---|
+| `manifest_version` | `1` |
+| `id` | `[a-z0-9_]+`, unique; used as the import name |
+| `name`, `description`, `authors` | display metadata |
+| `version` | semver of the app |
+| `type` | `empty` \| `qt` \| `unity` |
+| `extension` | recording file extension (as today) |
+| `requires_platform` | PEP 440 specifier on the calver, e.g. `">=2027,<2028"` |
+| `dependencies` | PEP 508 list of packages beyond what Platform ships |
+| `repository` | optional URL of the source repo, for sources the bundle omits (e.g. `unity-src/`) |
+
+Dropped, relative to today and to the previous plan:
+- `requires_kernel`: each Platform release pins the kernel in its lock, so `requires_platform` already implies the kernel version.
+- `channel`: "dev" is not a property of the app but of how it is installed (see below).
+- `target`, `compilation-date`, `installation-date`, `update`, `update-version`: install bookkeeping moves to Platform's `apps_config.json`.
+- A separate `package_format_version`: a package is "an app folder zipped, with `manifest.json` at its root", so `manifest_version` versions both.
+
+Apps come in two kinds, in two places (P1). Both are per MEDUSA account: Platform shows only the signed-in account's apps.
+
+| Kind | Where | Editable | Updated by |
+|---|---|---|---|
+| **Installed** | `installed_apps_dir(account)` (hidden, per account and major) | no, kept pristine | the market |
+| **Workspace** | `~\MEDUSA\Platform\<account>\apps\<major>\<folder>\` (visible, per account and major) | yes | the user (Git, if it is a clone) |
+
+- Installed apps are per account because medusabci.com grants access per account (public apps, and private apps for their owner and authorized users) and issues each download's licence to one account. Installing a bundle requires being signed in as that account (`/get-license-key/` checks the session). Another member on the same PC never sees them.
+- Workspace apps are the account's own: new apps from the create-app wizard, customized copies, and Git clones (maintainers, collaborators). Platform scans the signed-in account's workspace for the running major at startup, so there is no link step. A new major offers to copy the previous major's workspace (P1), so porting an app never breaks it in the previous major. Stable vs dev is a Git branch of one checkout, not a second folder.
+- **"Customize"** on an installed app copies it into the workspace under a new `id`. Both copies coexist, and market updates never touch the user's copy. When the bundle omits sources (e.g. `unity-src/`), Customize points to the manifest's `repository`.
+- If a workspace app and an installed app share an `id` (e.g. a clone of a market app), the workspace one wins and shows a "workspace" badge.
+- A workspace app whose `requires_platform` does not match the running major (e.g. a copy from the previous major not yet ported) is listed as incompatible, with a link to the porting guide, not hidden.
+
+Loader: apps are imported under a private namespace (`medusa_apps.<id>`) with `importlib.util.spec_from_file_location`, independent of the CWD and of the account folder. Validation is hand-written, with no JSON Schema dependency (the same approach as the kernel's recording schema). It checks required fields and types, the `id` pattern and uniqueness, that `requires_platform` is satisfied (`packaging.specifiers`), and that the entry modules for the `type` exist. An invalid app is listed as broken with the reason and is never imported, so it cannot break the loading of other apps.
+
+Dependencies go into the running major's environment (P15). Apps run as `multiprocessing` children of the Platform interpreter, so per-app virtual environments are out of scope. At every startup, Platform checks each app's dependencies against the environment and installs any that are missing. This covers workspace apps copied from a previous major, and the packages an update's exact sync removed (P15). In a per-machine install the environment is read-only for users, so installing a missing dependency asks for administrator rights. On install, the manifest `dependencies` are installed with `uv pip install --constraint <Platform lock export>`. Anything that would change a package Platform pins is refused with a clear message, so an app can add packages but can never break Platform or other apps. PyTorch is the exception, because the kernel never depends on it: a single "Install deep-learning support (CPU / CUDA)" action in Platform, not a per-app dependency.
+
+Packaging: `package_app()` validates the manifest, then zips the app folder without `.git/`, `__pycache__/` or `unity-src/`. The market bundle (token + encrypted payload) is documented as it is. `install_app_bundle()` rejects an unsupported `manifest_version` with a clear message instead of migrating it.
+
+**Required changes**
+
+- [ ] `apps/manifest.py`: a `Manifest` dataclass with `validate()`, including the `requires_platform` check via `packaging`.
+- [ ] `apps/loader.py`: discover installed and workspace apps, resolve `id` clashes (workspace wins), validate them, and import them under `medusa_apps.<id>`. Replace `apps_panel.get_app_module()` and the raw `importlib` calls in `apps_panel.py`.
+- [ ] Move apps out of `src/accounts/<alias>/apps/` (deferred from P1): installed apps to `installed_apps_dir(account)`, apps in development to `workspace_apps_dir(account)`. Delete `paths.legacy_apps_dir()` and `src/accounts/`.
+- [ ] First sign-in of an account in a new major: offer to copy its previous-major workspace, rewriting `.vscode/settings.json` (P1).
+- [ ] "Customize" action: copy an installed app into the workspace under a new `id`, rewriting its `manifest.json`.
+- [ ] The create-app wizard writes new apps into `workspace_apps_dir(account)` (with `git init`).
+- [ ] `apps/packaging.py`: move `package_app()` and `install_app_bundle()` out of `app_manager.py`, validate before packing, apply the exclusion list. Fix the progress value (`5 + file_counter//n_files*85` stays at 5 until the last file).
+- [ ] Install dependencies with `uv pip install --constraint`. Delete `check_app_dependencies()`, `install_app_dependencies()` and the `.bat` path.
+- [ ] "Install deep-learning support" action (PyTorch CPU or CUDA).
+- [ ] Round-trip test: template app → `package_app()` → bundle → `install_app_bundle()` → identical tree. Add tests for invalid manifests.
+- [ ] The create-app wizard renders a valid `manifest.json` from the templates (P14).
+- [ ] Document manifest v1 and both package layers in `medusa-docs`. Open a mirror in `medusa-web/TODO.md`: validate manifest v1 on upload, and use `requires_platform` instead of `target` in the versions API.
+
+**Dependencies**
+
+- P1 (`installed_apps_dir(account)`, `workspace_apps_dir(account)`), P10 (package), P14 (the manifest's entry points are SDK classes), P15 (dependencies go into the major's environment).
+- `../TODO.md` E2, E4.b and E5 need updating to this simpler contract: no `channel`, no `requires_kernel`, no transition period.
+
+**Open questions**
+
+- Enforce `folder name == id` for workspace apps? (Proposed: no. Clones can have any folder name; only enforce `id` uniqueness, since imports use `medusa_apps.<id>`.)
+- Keep market licensing (token + Fernet) unchanged in vNext? (Proposed: yes, just document it.)
+
+---
+
+## P4 — Unity builds out of app repos *(after vNext)*
+
+**Problem**
+
+Every `unity_template` app commits `unity/`: the full compiled build (`.exe`, `UnityPlayer.dll`, `_Data/`). Unity sources are stored inconsistently: expanded `unity-src/` (`itaca_nf`), `unity-src.zip` (`rcp`, and the template itself), or missing. Repos are bloated, diffs are unreadable after every recompile, and nobody can tell which commit or Unity version produced a build.
+
+**Proposed solution**
+
+Simplified from the previous plan: no Unity CI and no download step for now.
+- `unity/` goes into `.gitignore`. Each build is attached to the app's GitHub release (uploaded by hand or by a script; Unity CI can come later).
+- `unity-src/` is always expanded, never zipped. Apps without Unity sources say so in their README.
+- `package_app()` (P2) takes `unity/` from the developer's working folder: you build, then you package.
+
+**Required changes**
+
+- [ ] Template: expand `src/templates/unity_template/unity-src.zip` → `unity-src/`; gitignore `unity/`.
+- [ ] Mirror entry in each Unity app repo: gitignore `unity/`, attach the latest build to a release, expand `unity-src.zip`.
+- [ ] Document the build → package flow in the template README and in `medusa-docs`.
+
+**Dependencies**
+
+- P2 (packaging). `../TODO.md` E8. vNext does not need this entry, because the protocol and the builds are unchanged.
+
+**Open questions**
+
+- Unity CI (GameCI, licence custody): when, and is it worth it?
+
+---
+
+## P5 — `pyproject.toml` + `uv.lock` on Python 3.13
+
+**Problem**
+
+- `requirements.txt` is UTF-16 LE with BOM and CRLF. Standard tools cannot read it, and neither can Platform: `check_for_medusa_kernel_updates()` opens it with the default encoding, so it never finds the `medusa-kernel` line.
+- It is a `pip freeze` dump of 42 pins, most of them transitive (`contourpy`, `kiwisolver`, `six`, …), next to a second, unrelated `dependencies.txt`. What Platform imports directly is not recorded anywhere.
+- There is no lockfile shared by developers, CI and the installer. Kernel 2.0 and medusa-style require Python ≥ 3.13, and nothing in Platform says so.
+
+**Proposed solution**
+
+Use the same toolchain as the kernel: `pyproject.toml` (PEP 621, src-layout), a committed `uv.lock`, and `requires-python = ">=3.13"`.
+
+P5 lands before P10, as a non-package project (`[tool.uv] package = false`) that locks the environment that runs today. P10 turns it into the `medusa_platform` package (editable install, gui-script).
+- **`pip install` fails on purpose.** `[build-system]` points at a small backend inside the repo (`build_backend/`, through `backend-path`) instead of directly at hatchling.
+  - It refuses wheel and sdist builds with: *"MEDUSA Platform cannot be installed with pip. Users: use the MEDUSA installer. Developers: clone the repository and follow the developer setup in README.md."*
+  - From P10 on, it passes editable builds through to hatchling; until then it refuses those too.
+  - So `pip install git+…`, `pip install .` and `uv build` fail before anything is installed. Developer mode and the installer's `uv sync` keep working, because both use editable installs.
+- **Developer mode:** clone the repo into any folder, create the environment you prefer, and run from the checkout.
+  - Recommended: `uv sync`, which installs the locked versions into `<repo>\.venv`. Then `uv run src/main.py`, or `uv run medusa_platform` from P10 on.
+  - Your own environment (venv, conda; Python 3.13): activate it and run `uv pip install -r pyproject.toml`, or `pip install -e .` from P10 on. Then start `python src/main.py`, or `python -m medusa_platform` from P10 on. The versions then come from the ranges in `pyproject.toml`, not from the lock.
+- `[project.dependencies]` lists only what Platform imports directly; transitive pins live only in the lock.
+  - Target list after vNext: `medusa-kernel>=2,<3`, `medusa-style`, `PySide6`, `numpy`, `scipy`, `matplotlib`, `pylsl`, `requests`, `truststore`, `cryptography`, `jinja2`, `platformdirs`, `packaging`, `uv`.
+  - P5 starts with what Platform imports at that point, including `medusa-kernel>=1.4,<2` (what `.venv` runs today).
+  - Each later entry adds its own: `truststore` (P16), `medusa-style` (P11), `packaging` and `uv` (P2). P12 moves the kernel to `>=2,<3`.
+- `[dependency-groups] dev`: `pytest`, `pytest-qt`, `ruff`.
+- `[project.gui-scripts] medusa_platform = "medusa_platform.__main__:main"` (added in P10) produces the launcher `medusa_platform.exe` (P15). The name is product-specific because other MEDUSA components may ship launchers later, and it matches the `medusa_installer_` naming.
+- The installer runs `uv sync --frozen --no-dev` on the release's source, the same command developers use (P15).
+- `requirements.txt`, `dependencies.txt` and the repo's dev launchers (`medusa.bat`, the committed `medusa.exe`) are deleted. They are not needed: developer mode works without `cd src` after P1, and installs get the generated `medusa_platform.exe`.
+
+**Required changes**
+
+- [ ] Write `pyproject.toml` as a non-package project (`[tool.uv] package = false`) with what Platform imports today, including `medusa-kernel>=1.4,<2`.
+- [ ] Run `uv python pin 3.13` and commit `.python-version` (the installer reads it to install Python, P15). Remove `.python-version` from `.gitignore`, which ignores it today.
+- [ ] Run `uv lock` and commit `uv.lock`.
+- [ ] `build_backend/guard.py` and `[build-system]` (`requires = ["hatchling"]`, `build-backend = "guard"`, `backend-path = ["build_backend"]`). Test that `pip install .` and `uv build` fail with the message and that `uv sync` still works.
+- [ ] README: the two supported routes (installer, developer mode) and the developer-mode setup above.
+- [ ] Delete `requirements.txt`, `dependencies.txt`, `medusa.bat`, `medusa.exe` and `desktop.ini`.
+- [ ] Coordinate with `medusa-installer`, which must read the lock instead of `requirements.txt` (P15 mirror).
+- [ ] Update `AGENTS.md` §2, §8, §10 and §11.
+
+**Dependencies**
+
+- P1: Platform no longer needs `cd src`, so `medusa.bat` can go.
+- P10 later turns this project into the package.
+- `../TODO.md` E4.
+
+---
+
+## P6 — Tests and CI
+
+**Problem**
+
+Platform has no tests and no CI. A change in app loading, acquisition or recording can break every app at once, and nobody notices until a user reports it.
+
+**Proposed solution**
+
+Follow the kernel's approach: a low coverage gate that ratchets up, with tests aimed at contracts and the Qt-free core rather than pixels.
+- `tests/` mirrors `src/medusa_platform/`. Use pytest + pytest-qt with `QT_QPA_PLATFORM=offscreen`.
+- Priority targets:
+  - `paths` and `ConfigStore` (P1).
+  - Manifest validation, the loader and the package round-trip (P2).
+  - Acquisition → `Recorder`, fed by the simulated LSL streams from P14 (P12).
+  - Plot data layers without Qt (P13).
+  - TCP client ↔ server round-trip in one process.
+  - The generated `qt_template` app running its whole lifecycle headless (P14).
+  - The main window booting offscreen.
+- GitHub Actions: Windows (primary) plus Ubuntu (headless, to catch Windows-only assumptions), Python 3.13, `uv sync --frozen`, ruff, pytest. The coverage gate starts at whatever phase 0 reaches and ratchets up (the kernel went 15 % → 50 %).
+
+**Required changes**
+
+- [ ] Extend `tests/` and `conftest.py`, which start in P1 step 1: offscreen Qt, `MEDUSA_HOME` pointing at `tmp_path`.
+- [ ] Add a workflow reusing the kernel's base (`../TODO.md` E6).
+- [ ] Add each test group above together with the entry it covers.
+- [ ] Document the coverage gate and how to run the tests in `AGENTS.md` §7.
+
+**Dependencies**
+
+- P5: CI runs `uv sync --frozen`.
+- P10 later changes how the tests import Platform.
+- `../TODO.md` E6.
+
+---
+
+## P10 — Restructure as the `medusa_platform` package
+
+**Problem**
+
+- `src/` is a flat set of top-level modules (`constants`, `utils`, `resources`, `exceptions`, `gui`, …) that are importable only because the launcher `cd`s into `src/`. The generic names collide with anything else on `sys.path`, such as an app's own `utils.py`.
+- Packaged files are loaded through CWD-relative paths: `loadUiType("gui/ui_files/main_window.ui")`, `os.getcwd() + '/gui/images/…'`. P1 step 2 routes them all through `paths.resource()` first.
+- The version comes from a `../version` JSON written by the updater. In a checkout it is always `'Dev'`.
+- `resources.py` (1 072 lines) mixes the app base class, the LSL workers, the GUI interface and two dialogs, and it is also what apps import.
+- Windows assumptions are scattered: `ctypes.windll` in `main_window.py`, `'\\'.join(...)` path building and `venv\\Scripts\\activate` in `app_manager.py`, `.bat` generation in `utils.execute_shell_commands()`, and `setStyle("WindowsVista")` in `main.py`.
+- Diagnostics go through 129 `print()` calls, and there is no log file a user could send.
+
+**Proposed solution**
+
+- Move everything to `src/medusa_platform/` (layout above) and use absolute imports (`from medusa_platform.x import y`). Each level has a job:
+  - `medusa_platform` is the import name apps use (`from medusa_platform.sdk import App`). It replaces today's generic top-level names (`constants`, `utils`, `resources`, `gui`), which only import because the launcher `cd`s into `src/`.
+  - `src/` keeps only that package on `sys.path`. With a flat layout, the editable install would put the whole program folder on `sys.path`, so `env\`, `python\` and `uv-cache\` would become importable (P1, P15). Split `resources.py`: the app base and workers go to `sdk/` (P14), and the IPC queue and dialogs go to internal modules.
+- Load packaged files (`.ui`, the QSS addendum, templates) with `importlib.resources.files("medusa_platform")`. Keep loading `.ui` files at runtime with `loadUiType`, as today, so there are no generated `.py` files to keep in sync. Fix `AGENTS.md` §5 and §11, which describe a `pyside6-uic` workflow the code does not use.
+- Read the version with `importlib.metadata.version("medusa-platform")`. The `version` file disappears, and the codename becomes a constant in the package.
+- `system.py` becomes the only module allowed to call OS-specific APIs: the AppUserModelID, opening folders (`QDesktopServices`) and launching child executables (Unity) with `subprocess` + `Path`. After P11 and P15 these are the only OS calls left, so the separate `os/` package from old P8 is not needed.
+- Configure `logging` once in `__main__`: a rotating file in `paths.state_dir()/logs` plus the log-panel handler. Remove the `print()` calls.
+
+**Required changes**
+
+- [ ] `git mv` the modules into `src/medusa_platform/` and rewrite the imports. Add `__main__.py` with `main()`.
+- [ ] Turn P5's non-package project into the package, with the `[project.gui-scripts]` entry.
+- [ ] `build_backend/guard.py` passes editable builds to hatchling (`build_editable`, `get_requires_for_build_editable`, `prepare_metadata_for_build_editable`); wheel and sdist builds stay refused.
+  - Spike first: `uv lock`, `uv sync` and the installer's `uv sync --frozen` must all work through it.
+- [ ] At startup, refuse to run, with an error dialog, unless the code is in `src\` next to `pyproject.toml` (P1).
+- [ ] Re-implement `paths.resource()` with `importlib.resources`. P1 step 2 already routes every `.ui`, image and CSS path through it.
+- [ ] Take the version from package metadata and remove the `version` file read in `get_platform_release_info()`.
+- [ ] Split `resources.py` (app-facing parts → `sdk/`, the rest → internal modules).
+- [ ] Add `system.py`, and remove `ctypes`, `'\\'` path joins and `.bat` helpers everywhere else.
+- [ ] Set up logging and replace the `print()` calls.
+- [ ] Add the rules to `AGENTS.md` §5: OS-specific code only in `system.py`; no CWD-relative paths.
+
+**Dependencies**
+
+- P1, P5. Blocks P2 and P14.
+- P10 renames the modules apps import, so existing apps stop running until they are ported (P14). It opens phase 1.
+
+---
+
+## P11 — Adopt medusa-style as the single styling source
+
+**Problem**
+
+- Platform carries its own styling stack:
+  - `gui/themes.py`: two hand-picked palettes with 25 `THEME_*` keys.
+  - `gui/style.css`: 833 lines with `@THEME_*` placeholders filled in by string replacement.
+  - `gui/images/`: brand images, PNG arrows and 39 SVG icons.
+  - `gui_utils.get_icon()` (71 calls), which recolors an SVG by **rewriting the file on disk** on every call. That dirties tracked files in a checkout and fails in a read-only install.
+- `theme_colors` dicts are threaded through constructors and dialogs: 415 references across 19 core files, plus 297 `theme_colors` / `get_icon` uses in the workspace apps.
+- 4 of the 12 `.ui` files carry inline `styleSheet`s, and `main.py` forces the Windows-only `WindowsVista` style.
+- Embedded matplotlib plots are styled separately from the Qt shell, so the same signal gets different colors in Platform, Analyzer and the kernel widgets.
+- medusa-style already bundles **every** icon Platform uses and the same brand images, and the kernel 2.0 widgets are themed through it.
+
+**Proposed solution**
+
+- In `__main__`, `app = medusa_style.qt.application(sys.argv)` handles Hi-DPI, fonts, the app icon, Fusion and the themed QSS. `ms.apply()` then themes matplotlib. Theme and style are saved in `gui_config` and switched live with `ms.use_theme()` / `ms.use_style()` from pickers in settings (`ms.themes()`, `ms.styles()`).
+- Icons come from `medusa_style.qt.icon(name, color=role)`, which handles the disabled state and theme switches. Brand images come from `qt.pixmap("medusa_splash")` and `qt.app_icon()`.
+- Colors in code use palette roles (`ms.current_theme().error`, `.plot_bg`, `.data`, `.grid`, `.cursor`, …) and `ms.categorical_color(i)` for channels. The old keys map as follows: `THEME_SIGNAL_CURVE` → `data`, `THEME_SIGNAL_GRID` → `grid`, `THEME_SIGNAL_MARKER` → `cursor`, `THEME_RED` / `GREEN` / `YELLOW` → `error` / `success` / `warning`.
+- Plots are embedded with `medusa_style.qt.PlotPanel` / `embed_figure`, which gives a seamless background and follows theme switches.
+- **Platform-only QSS addendum** (`gui/platform.qss`, target under 150 lines): selectors only for widgets that exist nowhere else (main power/play toolbar, app grid tiles, log-panel message styles, plot dashboard cells). It uses tokens only (`$accent_primary`, …), never literals. Anything reusable (buttons, inputs, tables, dialogs, tabs) belongs in medusa-style's `base.qss` and is proposed upstream.
+- Qt apps run in a child process with their own `QApplication`. The SDK (P14) gives them `sdk.gui.application()`, which applies the theme and style Platform passes at launch.
+- Upstream gap: medusa-style has no public way to add a tokenized QSS fragment that is re-rendered on theme or style switches (`_qss_tokens` is private). That needs a small medusa-style addition, for example `medusa_style.qt.add_stylesheet(template)`.
+
+**Required changes**
+
+- [ ] Mirror entry in medusa-style: a public QSS-addendum hook, plus any reusable selectors from `style.css` that `base.qss` lacks.
+- [ ] Make `__main__` use `medusa_style.qt.application()`, and remove `setStyle("WindowsVista")`.
+- [ ] Replace the 71 `get_icon()` calls with `medusa_style.qt.icon()`, and switch the brand-image loads to `qt.pixmap()` / `qt.app_icon()`.
+- [ ] Remove the `theme_colors` parameters and attributes in favor of palette roles.
+- [ ] Write `gui/platform.qss`. Delete `gui/style.css`, `gui/themes.py`, `gui/images/` and the theme helpers in `gui_utils.py` (`set_css_and_theme`, `load_stylesheet`, `set_theme`, `get_theme_colors`, `get_icon`).
+- [ ] Strip the inline `styleSheet`s from the 4 `.ui` files.
+- [ ] Add theme and style pickers to `gui/settings/`, saved in `gui_config`.
+- [ ] Do a visual check across dark/light × modern/presentation with offscreen screenshots, the same check medusa-style runs on itself.
+- [ ] Mirror in `medusa-installer` (I1): the wizard moves to medusa-style too, for visual consistency with Platform.
+
+**Dependencies**
+
+- P5, P10. P13 and P14 build on it. medusa-style mirror (QSS hook).
+
+**Open questions**
+
+- Platform's default theme: dark (medusa-style's default, meant for dim labs)?
+- Is the addendum enough, or does any Platform-only widget justify its own *style* in medusa-style? (Proposed: the addendum is enough.)
+
+---
+
+## P12 — Port the core to medusa-kernel 2.0
+
+**Problem**
+
+Kernel 2.0 removes every module Platform imports. The inventory below covers the core and templates; apps are covered by P14.
+
+| Platform today (kernel 1.x) | Used in | Kernel 2.0 |
+|---|---|---|
+| `components.SerializableComponent` | `lsl_utils`, `eeg_channel_selection`, `plots_panel_config`, templates | `medusa.core.SerializableComponent` |
+| `meeg.EEGChannelSet`, `meeg.UnlocatedChannel`, `ecg.ECGChannelSet` | `lsl_utils`, `lsl_config`, `channel_selection_dialogs`, `eeg_channel_selection`, `resources` | `medusa.core.ChannelSet` / `Channel` / `Sensor` (BIDS channel types) |
+| `meeg.EEG`, `ecg.ECG`, `emg.EMG`, `nirs.NIRS`, `components.CustomBiosignalData` | `resources.LSLStreamAppWorker.get_data_class()` | a single `medusa.core.Signal` (modality = channel type) |
+| `components.Recording`, `components.CustomExperimentData` | templates (→ every app) | `medusa.core.Recording` (+ `BidsInfo`, `Events`, `experiment`) |
+| own HDF5 prototypes in `cont_rec/` (not wired) | — | `medusa.core.Recorder` (ring buffer + crash-safe HDF5) |
+| `meeg.meeg_montages.get_standard_montage` | `lsl_config` | `medusa.core.data.eeg.montages.get_standard_montage` |
+| `settings_schema` (`SettingsTree`, `SettingsTreeWidget`) | plots panel | `medusa.core.SettingsTree` / `Configurable` + `medusa.widgets.TreeViewer` / `SettingsTreeBuilder` |
+| `transforms.{power_spectral_density, fourier_spectrogram, normalize_psd}`, `medusa.IIRFilter`, `medusa.car` | `real_time_plots` | `medusa.signal.*` |
+| `local_activation.spectral_parameteres.band_power` | `real_time_plots` | `medusa.signal.metrics.spectral.band_power` |
+| `connectivity.amplitude_connectivity.aec`, `phase_connectivity` | `real_time_plots` | `medusa.signal.metrics.connectivity.{aec, iac, pli, plv, wpli}` |
+| `plots.head_plots.{TopographicPlot, ConnectivityPlot, plot_head}` | `real_time_plots`, `eeg_channel_selection` | `medusa.plots.{TopographicPlot, ConnectivityPlot, plot_scalp}` |
+| `utils.check_dimensions` | `real_time_plots` | `medusa.core.check_data_dims` (channels-last `(n_segments, n_samples, n_channels)`) |
+| `analysis.time_plot.time_plot.curr_dir` | `plots_panel_config` | dead import, delete |
+
+**Proposed solution**
+
+- **Acquisition → kernel data model.** `acquisition/` converts LSL stream metadata into a `ChannelSet`: LSL `type` → BIDS channel type, with EEG labels resolved against the kernel montages. It is the only code that knows about LSL; LSL stays in Platform because the kernel declares acquisition transports out of scope. `MEDUSA_LSL_TYPES` becomes an LSL type → BIDS channel type mapping.
+- **Buffers and recording go through `Recorder`.** Each stream feeds `Recorder.append_data(key, chunk, times)`. Its in-RAM ring buffer serves apps and plots, and passing a file adds crash-safe continuous HDF5 recording. This replaces the per-worker `np.vstack` accumulation in `LSLStreamAppWorker` and the two prototypes in `cont_rec/`, which are deleted (old P9).
+- **Recording format.** Apps save a `medusa.core.Recording`: HDF5 by default, with `bson` / `json` / `mat` still available through kernel serialization. Platform does not read 1.x recordings; converting them is the job of the kernel's `core.legacy` (from Analyzer or scripts).
+- **Settings.** Plot and app settings use `SettingsTree` / `Configurable` and the kernel's `TreeViewer` editor. Platform settings widgets that duplicate it are deleted.
+- Configs that embed serialized 1.x objects (channel sets in `lsl_config.json`, plot settings) are not migrated; they start fresh per P1.
+
+**Required changes**
+
+- [ ] `acquisition/`: LSL → `ChannelSet` conversion, with tests against synthetic LSL outlets. Turn `MEDUSA_LSL_TYPES` into the BIDS mapping.
+- [ ] Replace the worker buffers in `resources.py` with `Recorder`, with the buffer length configurable per stream.
+- [ ] Make `get_data_class()` return a `Signal`, with one code path for every modality.
+- [ ] Recording save path in the SDK: `Recording` + `Recorder`, add `h5` to `allowed_formats` and make it the default.
+- [ ] Port `lsl_config`, `channel_selection_dialogs` and `eeg_channel_selection` to `ChannelSet` + `plot_scalp`.
+- [ ] Move the plots panel settings to `SettingsTree` + `medusa.widgets.TreeViewer`.
+- [ ] Delete `src/cont_rec/`, including the untracked `eeg_recording.h5`.
+- [ ] Move the kernel pin from `>=1.4,<2` to `>=2,<3` and re-lock (P5).
+
+**Dependencies**
+
+- P5, P10. Nothing in the kernel blocks the Platform core: `core`, `signal`, `plots` and `widgets` are done in 2.0.
+- Apps built on `medusa.pipelines.bci` (RCP, c-VEP, MI, NFT) **are** blocked until the kernel's `pipelines` work is unblocked (`../medusa-kernel/TODO.md` → `pipelines`).
+
+**Open questions**
+
+- One `Recording`/`Recorder` per app run with one key per stream (proposed; it matches the multi-stream HDF5 layout), or one per stream?
+- Keep `bson` / `json` / `mat` in the save dialog, or offer HDF5 only? (Proposed: HDF5 default, the others still available.)
+
+---
+
+## P13 — Rebuild real-time plots on kernel plot engines
+
+**Problem**
+
+- `gui/plots_panel/real_time_plots.py` (3 374 lines) and `plots_panel_config.py` (1 441 lines) implement 8 plot types: time (multi/single channel), PSD (multi/single), spectrogram, power distribution, topography and connectivity. Each class mixes LSL buffering, signal processing (filters, PSD, band power, connectivity, CAR), matplotlib drawing and Qt menus.
+- All of its kernel imports disappear in 2.0 (P12 table), and its colors come from `theme_colors` (P11).
+- Processing is partly re-implemented locally (`scipy.signal.ShortTimeFFT`, `gaussian_filter1d`, a private `PlotsRealTimePreprocessor`) instead of using kernel functions.
+
+**Proposed solution**
+
+Each plot type is split into three layers:
+1. **Data** (Qt-free, unit-testable): read the `Recorder` buffer, process it with kernel `signal` functions, and return arrays. One small class per plot type.
+2. **Render:** kernel `plots` engines (`TimeLinePlot`, `TimeHeatmapPlot`, `TopographicPlot`, `ConnectivityPlot`) updated through `set_data()`, styled by medusa-style.
+3. **Shell:** a medusa-style `PlotPanel` in the dashboard grid, settings through `SettingsTree` (P12), and the context menus.
+
+Generic live-update needs go upstream. That means a kernel mirror for incremental `append()` / `set_window()` and blitting, which the kernel roadmap already lists under `plots` → Future. Platform keeps the dashboard, the worker thread and the LSL wiring. Plot types are ported one at a time behind the same dashboard: time series first (most used), head plots last.
+
+**Required changes**
+
+- [ ] Kernel mirror entry: live mode for `TimeLinePlot` / `TimeHeatmapPlot` (append, window, blitting), with a benchmark target (e.g. 64 ch @ 1 kHz, 20 fps on a lab laptop).
+- [ ] A data layer per plot type, with Qt-free unit tests.
+- [ ] Port each plot type to the kernel engines and delete the local drawing code.
+- [ ] Move the settings dialogs to `TreeViewer`.
+- [ ] Replace `PlotsRealTimePreprocessor` with kernel filters.
+- [ ] Compare performance against the current implementation before deleting it.
+
+**Dependencies**
+
+- P11, P12. Kernel live-mode mirror.
+
+**Open questions**
+
+- Matplotlib is the kernel's only renderer. If the live-mode benchmark fails, do we accept a Platform-only fast renderer (e.g. pyqtgraph) for time series, or invest in kernel blitting? (Proposed: try kernel blitting first and decide on benchmark data.)
+
+---
+
+## P14 — Public app SDK (`medusa_platform.sdk`) and templates
+
+**Problem**
+
+- Apps import internal Platform modules directly. Across the 18 apps in this workspace: `gui.gui_utils` ≈ 48×, `constants` 42×, `gui.qt_widgets.dialogs` ≈ 26×, `resources` 20×, `tcp.async_tcp_server` 11×, `gui.qt_widgets.notifications` 10×, plus `acquisition.lsl_utils`, `gui.plots_panel.real_time_plots` and `gui.qt_widgets.channel_selection`, which no longer exists. Any internal refactor (P10–P13) breaks apps, and nothing says which of these imports are supported.
+- The base class (`resources.AppSkeleton`) is built on kernel 1.x types, and its contract is documented only in docstrings.
+
+**Proposed solution**
+
+`medusa_platform.sdk` is the only Platform namespace apps may import, with an explicit `__all__`:
+- `App` (today `AppSkeleton`): the lifecycle (`main`, `process_event`, `handle_exception`, …), app and run states, data access as kernel `Signal`s from the `Recorder` buffers, and `save_recording()` building a `medusa.core.Recording`.
+- `MedusaInterface`: logging, errors and state changes sent back to Platform.
+- `AppState` / `RunState` enums, replacing the int constants in `constants.py`.
+- `TCPServer` / `TCPClient`, with the protocol unchanged.
+- GUI helpers for apps: `application()` (themed child `QApplication`, P11), `dialogs` (info / warning / error / confirm), `NotificationStack`, and the channel-selection widget.
+
+App settings use kernel `Configurable` / `SettingsTree` directly. Everything else in Platform is internal. The templates (`empty`, `qt`, `unity`) are rewritten against the SDK, kernel 2.0 and medusa-style only, and ship a `manifest.json` (P2). There are no compatibility shims for the old imports: the kernel break already forces every app to be ported.
+
+**Developer experience.** Creating and customizing experiments is MEDUSA's main purpose, so these are requirements, not extras:
+- **Stability promise:** no breaking SDK changes within a major (`v2027.x`). Breaking changes come only with a new major, each with a porting guide. User apps survive every update within a major.
+- **Coverage:** everything apps take from Platform internals today (in-app real-time plots, channel selection, notifications, dialogs, TCP) is available through the SDK or as a kernel widget, so no app needs internals.
+- **IDE integration:** the create-app wizard and "Customize" (P2) write a `.vscode/settings.json` that points at the major's interpreter. That path is stable within a major (P15), so autocomplete for the SDK and kernel works out of the box. Add an "Open in editor" action, and show the interpreter path in a developer panel for other IDEs.
+- **Develop without hardware:** built-in simulated LSL streams (kernel signal generators → LSL outlet), started from the LSL config panel. They replace the standalone `acquisition/lsl_outlet.py` script, and the tests use the same simulator (P6).
+- **Fast iteration:** keep dev mode's module reload on every launch (already in `apps_panel.py`) for workspace apps.
+
+**Required changes**
+
+- [ ] Create `sdk/` with `__all__`. Move and rewrite `AppSkeleton`, `LSLStreamAppWorker` and `MedusaInterface` from `resources.py`.
+- [ ] Add the `AppState` / `RunState` enums (the shared `mp.Value` stays an int internally).
+- [ ] Rewrite the three templates and have the create-app wizard generate `manifest.json` and `.vscode/settings.json`.
+- [ ] Before writing the SDK, list every internal Platform import used by the workspace apps, and give each one a home: SDK, kernel widget, or dropped.
+- [ ] Simulated LSL streams in the LSL config panel; delete `acquisition/lsl_outlet.py`.
+- [ ] "Open in editor" action and a developer panel (interpreter path, workspace folder, docs links).
+- [ ] Write the stability promise into `AGENTS.md` §6 (public contracts).
+- [ ] Test that a generated `qt_template` app runs its whole lifecycle headless (P6).
+- [ ] Write an SDK reference and a porting guide (1.x app → vNext: the P12 import table plus this entry) in `medusa-docs`.
+- [ ] Open a mirror entry in each app repo: port to SDK + kernel 2.0, and collapse the `_dev` folders into branches (P2).
+
+**Dependencies**
+
+- P10, P11, P12. P2 builds on it.
+
+**Open questions**
+
+- Should the SDK become a separately installable package (`medusa-platform-sdk`) so app developers get autocomplete and tests without Platform? (Proposed: not for vNext; revisit if external developers ask.)
+
+---
+
+## P15 — One locked environment per major, updated in place by the installer
+
+**Problem**
+
+- `UpdatesManager.update_platform()` downloads the GitHub zipball and extracts it over the running installation. Files it cannot replace are skipped silently (`except PermissionError: continue`), which can leave a mixed-version install.
+- `update_kernel()` runs `pip install` inside the installer-managed environment through a generated `.bat`, so the environment drifts away from what was tested. Its version check reads the UTF-16 `requirements.txt` with the wrong encoding (P5), so it cannot work anyway.
+- `UpdatesManager.__init__` makes two GitHub API calls with no timeout, synchronously, while the splash screen is up.
+- The installer needs a Python that is already installed, creates a `venv` and runs `pip install -r requirements.txt`. The launcher (`medusa-platform-exe`) is an IExpress-wrapped `.bat` that activates the venv and `cd`s into `src`.
+
+**Proposed solution**
+
+- **One self-contained program folder per major** (`%LOCALAPPDATA%\Programs\MEDUSA\Platform\v2027\`, or `C:\Program Files\MEDUSA\Platform\v2027\` per machine; layout in P1). It holds:
+  - the major's own CPython (`python\`);
+  - the release's source (`src\`, `pyproject.toml`, `uv.lock`);
+  - one environment (`env\`), built from that source with `uv sync --frozen --no-dev`, exactly as a developer builds `.venv` from the repo.
+
+  Platform is installed in editable mode, so its code runs in place from `src\`; never `--no-editable`, which would leave a second, unused copy and fails anyway, because the build backend refuses wheel builds (P5). Platform's internal state lives in its own folder (P1), which the installer never writes to. Nothing is shared between majors, so v2028 can move to another Python version, and uninstalling one major never affects another. The Python minor version is fixed for a major's lifetime (3.13 for v2027). The path is stable within the major, so shortcuts and IDE settings (P14) never need updating.
+- **Updates within a major are applied in place.** Platform's `updates` module only **checks** (in a background thread, with a timeout, at most once a day) and **notifies**. The check reads the GitHub releases API, as today. "Update" runs the latest `medusa-installer` release: the copy in the program folder (`medusa_installer.exe`) if it is current (`install.json` records its version), otherwise a fresh download into `cache_dir()`, so Platform itself never writes the program folder. It runs the installer with `--update <tag> --path <program_dir()>`, and Platform exits. The installer then:
+  1. Downloads the tag's source archive from GitHub, extracts it to a staging folder, swaps it in for `src\`, `pyproject.toml`, `uv.lock` and `build_backend\` by renaming, and runs `uv sync --frozen --no-dev` (`UV_PROJECT_ENVIRONMENT=env`) to bring `env\` to the new lock.
+  2. Replaces its own copy in the program folder if it ran from a newer download, and relaunches Platform.
+
+  An exact sync removes packages that are not in the lock, so on its next start Platform reinstalls any missing app dependencies (P2). The installer knows nothing about apps.
+
+  uv downloads and prepares every package before it touches the environment, so a network failure leaves the current version intact, and running the update again repairs an interrupted one. There is no rollback copy: a broken release is fixed by the next patch, or the installer reinstalls a given version. Kernel updates arrive only inside Platform releases. In a per-machine install, the update asks for administrator rights (UAC). Without them, Platform tells the user to contact their administrator.
+- **A new major is a new program folder.** The installer asks whether to keep the previous major, which is useful for a study in progress or for apps not yet ported. The previous major stays in *Apps & features* until the user removes it.
+- **Launcher: `env\Scripts\medusa_platform.exe`**, replacing today's `medusa.exe` with a product-specific name, since other MEDUSA components may ship launchers later. It is the standard Python entry-point launcher: `uv sync` generates it from `[project.gui-scripts]` in the environment's `Scripts\` folder, bound to that environment's Python, and regenerates it on every update. That is why it lives inside `env\`. It opens no console window and gives the correct `sys.executable`. Users never see the path, because the shortcuts point to it and carry the MEDUSA icon. A launcher at the program-folder root would need a separately built and signed stub (what `medusa-platform-exe` does today) for no functional gain, so this retires `medusa-platform-exe`. It needs no code signing: it is created locally by the installer, so it carries no Mark-of-the-Web and SmartScreen never checks it. Only the setup is signed, with the UVa certificate (`medusa-installer/TODO.md` I7).
+- **Installer side** (full plan in [`../medusa-installer/TODO.md`](../medusa-installer/TODO.md)). `medusa-installer` stays, as the custom MEDUSA-styled wizard (PySide6 + medusa-style, for visual consistency). It is the signed, double-click entry point, and the only component that can provision Python, register Platform in Windows and uninstall it. It is the ecosystem's single installer: Platform is its first product, and later products (e.g. medusa-analyzer) are added to it. As today, it is generic and GitHub-release based:
+  - It lists Platform releases (vNext and later) and downloads the chosen tag's source archive.
+  - There is no wheel and no per-release installer build. The installer is rebuilt and signed only when it changes.
+  - The "point to your python.exe" page goes away: uv installs the Python named in the source's `.python-version`. It installs per-user with no admin rights by default (per-machine on request, P1 *Install scope*) and supports a silent mode, used for updates and by IT departments. It:
+  - Bundles `uv`.
+  - Sets `UV_PYTHON_INSTALL_DIR` to the major's `python\`. uv's default is the roaming `%APPDATA%\uv`, which the uninstaller would not clean.
+  - Runs `uv python install 3.13`, so no pre-installed Python is needed.
+  - Stops at the first failed step. Today's installer never checks exit codes, so a failed `pip install` still ends in "Done!" and gets registered.
+  - Registers each major (one *Apps & features* entry per major, under `HKCU` per-user or `HKLM` per-machine) and creates Start-menu shortcuts with the MEDUSA icon and AppUserModelID. Today it always writes `HKLM`, so it always needs admin rights.
+  - On uninstall, deletes the program folder (by explicit list) and the shortcuts, and asks before deleting the state folder (settings, installed apps, logs). It never touches `~\MEDUSA\`.
+
+**Required changes**
+
+- [ ] Reduce `updates_manager.py` to `updates.py`: check the latest release (background, timeout), show a dialog with the release notes, make sure the local installer is the latest `medusa-installer` release, and launch it with `--update <tag> --path <program_dir()>`. Delete `update_platform()`, `update_kernel()`, `check_for_medusa_kernel_updates()`, `utils.execute_shell_commands()` and `utils.restart()`.
+- [ ] Add the `[project.gui-scripts]` entry (P5), and set the AppUserModelID in `system.py` (P10).
+- [ ] Release process stays a tag + GitHub release, with nothing to build or upload. Release-notes parameters (`@@VERSION_PARAMETERS`) are kept only where something still reads them (e.g. the "what's new" text); `PYTHON_VERSIONS` is replaced by `.python-version` (P5).
+- [ ] Platform: re-check and reinstall missing app dependencies at startup (P2), so they survive an update.
+- [x] Mirror in `medusa-installer/TODO.md`: I1–I7 (written; the repo still needs its `AGENTS.md`).
+- [x] Installer: on a new major, a "keep previous major?" prompt (`medusa-installer/TODO.md` I4).
+- [ ] Mirror in `medusa-platform-exe/TODO.md`: retire it, or keep a thin signed stub if a custom icon or AppUserModelID requires one.
+- [ ] Once agreed, update `../TODO.md` E4 and the installation model in `../AGENTS.md` §2.
+
+**Dependencies**
+
+- P5, P10. `../TODO.md` E1, E4.
+
+**Open questions**
+
+- Retire `medusa-platform-exe`, the launcher only, not the installer? (Proposed: yes; shortcuts target `env\Scripts\medusa_platform.exe`.)
+
+---
+
+## P16 — Harden the medusabci.com client
+
+**Problem**
+
+- Every request in `user_session.py` catches `SSLError` and **retries with `verify=False`**. That includes `/login/`, which posts the user's password, so any TLS interception (corporate proxy, captive portal, attacker) gets a silent downgrade instead of an error.
+- No request in Platform sets a timeout, so a dead network can freeze the GUI.
+- The server URL is duplicated in `user_session.py` and `updates_manager.py`, each method handles errors differently (the file's own `TODO`s say so), and the session object is pickled to disk (P1).
+
+**Proposed solution**
+
+One `accounts/api_client.py` with a single `requests.Session`:
+- TLS verification is always on. `truststore` makes Python use the Windows certificate store, which fixes the institutional-proxy SSL errors that the `verify=False` fallback was probably working around.
+- Every request has an explicit timeout.
+- One error mapping: offline / authentication / server.
+- The base URL lives in one constant.
+
+Session persistence stores only user info and the token (P1).
+
+Server contract the client relies on (medusa-web, reviewed 2026-12-18):
+- **Token:** the Flask session cookie set by `/api/login/` (signed, not encrypted). It is marked as a Platform session, which keeps it valid for 365 days instead of the web's 30. It closes when the account's password changes.
+  - There is no logout endpoint, so signing out in Platform only deletes the local copy. A copy taken before sign-out stays valid until the password changes.
+- **`/api/login/`:** limited to 10 attempts per minute. A 401 with exactly `Account not confirmed. Check your email.` means the password was right but the account is unconfirmed (the server re-sends the email). Both sides compare this text, so it must not change.
+- **`/get-license-key/`:**
+  - 400: the licence was issued to another account.
+  - 401: not signed in, or the licence has been used.
+  - 404: the bundle's token is not a licence from this site.
+- **`/get-medusa-apps-versions/`:** besides returning versions, the server counts each call as a Platform start in its usage statistics. When update checks move to once a day (P15), keep one call per start, or agree a dedicated endpoint with medusa-web.
+
+**Required changes**
+
+- [ ] Write `api_client.py` (verification always on, `truststore`, timeouts, error mapping), and port `UserSession` and `updates` to it.
+- [ ] Map the server contract above in one place, with mocked-server tests for each status code.
+- [ ] Remove every `verify=False` fallback.
+- [ ] Persist the session as JSON (P1).
+- [ ] Add tests against a mocked server.
+
+**Dependencies**
+
+- P1.
+
+**Open questions**
+
+- Token in the OS keyring, or in `session.json` in the state folder? (Proposed: JSON for vNext. A keyring is per Windows user too, so it adds nothing on a shared lab PC. There, signing out is what protects an account, P1.)
+
+---
+
+## Discarded entries
+
+- **P3: Versioned `.zip` package format.** Merged into P2. A package is an app folder with `manifest.json` at its root, so `manifest_version` versions both. vNext rejects unsupported versions instead of keeping an `n-2` chain of migrations.
+- **P7: Versioned account-config schema.** Merged into P1. Configs are per-version (a new major starts fresh), so a `config_version` with backup-and-reset is enough. JSON Schema files and a migration registry are not needed.
+- **P8: Isolate Windows dependency behind an `os/` package.** Merged into P10. After P11 (no `WindowsVista` style), P15 (no `.bat` / `pip` calls) and P1/P10 (no path strings), only two or three OS calls remain, and they fit in one `system.py` module.
+- **P9: Rename `cont_rec/continious_recording.py`.** Superseded by P12. The module is an unwired prototype; continuous recording moves to `medusa.core.Recorder`, and `cont_rec/` is deleted.
+
+---
+
+## Mirror entries to open once this plan is agreed
+
+| Where | What | From |
+|---|---|---|
+| `../TODO.md` | E1 (locations settled in P1: program per major in `%LOCALAPPDATA%\Programs\MEDUSA\Platform\`, or `Program Files` per machine on request; internal state per major in `%LOCALAPPDATA%\MEDUSA\Platform\` in both scopes; user data in `~\MEDUSA\Platform\<account>\`; state and user data per MEDUSA account, workspace apps also per major, recordings and studies shared by all majors), E2 (no `channel` / `requires_kernel`, workspace apps, no transition), E4 (uv install, lock as input, launcher), E5 (`requires_platform` only), E6 (reuse the kernel CI) | P1, P2, P15, P6 |
+| `medusa-kernel` | Live mode for plot engines (append / window / blitting) | P13 |
+| `medusa-style` | Public QSS-addendum hook; upstream reusable selectors from `style.css` | P11 |
+| `medusa-installer` | **Written:** [`../medusa-installer/TODO.md`](../medusa-installer/TODO.md) I1–I7 (custom wizard on PySide6 + medusa-style, uv, per-user, three modes, safe uninstall, reproducible build). Pending: its `AGENTS.md` | P15, P11 |
+| `medusa-platform-exe` | Retirement | P15 |
+| `medusa-web` | Manifest v1 validation on upload; `requires_platform` in the versions API. Found in the 2026-12-18 review: `/get-medusa-apps-versions/` returns private apps' versions to anyone who knows their id (filter by the session's access); licences carry `used` and `expiration_date`, but `used` is never set and `expiration_date` is never checked; keep counting Platform starts when update checks become daily | P2, P16 |
+| `medusa-docs` | SDK reference, manifest v1, package layers, 1.x → vNext porting guide | P2, P14 |
+| Each app repo | Port to SDK + kernel 2.0; `_dev` folders → Git branches; Unity builds out of Git | P14, P2, P4 |
