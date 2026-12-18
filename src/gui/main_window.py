@@ -1,5 +1,4 @@
 # PYTHON MODULES
-import glob
 import multiprocessing as mp
 import json, traceback
 import ctypes
@@ -13,6 +12,7 @@ from PySide6.QtGui import *
 # MEDUSA
 import resources, exceptions, accounts_manager, app_manager
 import updates_manager
+import paths
 import utils
 from gui import gui_utils as gu
 from acquisition import lsl_utils
@@ -28,7 +28,8 @@ from gui.qt_widgets.dialogs import *
 from gui.qt_widgets.dialogs import ThreadProgressDialog
 
 # Load the .ui file
-gui_main_user_interface = loadUiType("gui/ui_files/main_window.ui")[0]
+gui_main_user_interface = loadUiType(
+    paths.resource('gui/ui_files/main_window.ui'))[0]
 
 
 class GuiMainClass(QMainWindow, gui_main_user_interface):
@@ -104,7 +105,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
         # Main window parameters
         icon = QIcon()
-        icon.addPixmap('%s/medusa_task_icon.png' % constants.IMG_FOLDER)
+        icon.addPixmap(paths.resource('gui/images/medusa_task_icon.png'))
         self.setWindowIcon(icon)
         self.setWindowTitle('MEDUSA© Platform %s [%s]' %
                             (self.platform_release_info['version'],
@@ -551,7 +552,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     @staticmethod
     def get_platform_release_info():
         try:
-            with open('../version', 'r') as f:
+            with open(paths.program_dir() / 'version', 'r') as f:
                 release_info = json.load(f)
         except Exception as e:
             release_info = {
@@ -1361,7 +1362,7 @@ class SplashScreen:
         """ Sets the initial splash screen while it loads things."""
         # Attaching the splash image
         self.release_info = release_info
-        img_path = glob.glob('gui/images/medusa_splash.png')[0]
+        img_path = paths.resource('gui/images/medusa_splash.png')
         splash_image = QPixmap(img_path)
         self.splash_screen = QSplashScreen(splash_image)
         self.splash_screen.setStyleSheet("QSplashScreen { margin-right: 0px; "

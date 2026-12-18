@@ -55,7 +55,7 @@ Execution order:
 | 1 — Restructure and ecosystem alignment | P10, P12, P11, P13 | The `medusa_platform` package on kernel 2.0, themed by medusa-style |
 | 2 — Contracts | P14, P2 | Public SDK, manifest v1, installed and workspace apps in their final folders |
 | 3 — Distribution | P15 (+ installer mirror), app ports | vNext installable; apps re-published on the market |
-| After vNext | P4, P6 (coverage ratchet) | — |
+| After vNext | P4 | — |
 
 The boundary between phases 0 and 1 is app compatibility:
 - Phase 0 changes nothing that apps import, so every step is smoke-tested with real apps (`AGENTS.md` §11).
@@ -67,7 +67,7 @@ The boundary between phases 0 and 1 is app compatibility:
 
 | ID | Title | Impact | Effort | Status |
 |----|-------|--------|--------|--------|
-| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | Pending |
+| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | In progress (step 2/6 done) |
 | P2 | App manifest v1, loader and packaging | High | Medium | Pending |
 | P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
 | P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
@@ -184,21 +184,31 @@ Why these places:
 
 In implementation order. Each step is one commit and leaves Platform runnable from the repo, smoke-tested with real apps (`AGENTS.md` §11).
 
-*Step 1 — `paths.py`*
-- [ ] `src/paths.py` with the functions above.
-  - Pure functions: they only build paths, and whoever writes a file creates its folders.
-  - Account names are checked against the web's alias rule (letters, digits, `_`), so a bad alias can never point outside its folder.
-  - In a source checkout, the major is a constant until P5 gives the project a version.
-- [ ] `tests/test_paths.py`, plus a `tests/conftest.py` that puts `src/` on the import path until P10. Cover checkout and installed modes (simulated `install.json`), `MEDUSA_HOME`, reading the major from the version, and rejected account names.
-- [ ] Add `.runtime/` to `.gitignore`.
+Tests cover key functions only (P6): eight tests in total, listed in the steps below.
 
-*Step 2 — packaged files without the CWD*
-- [ ] `paths.resource(*parts)`; P10 re-implements it with `importlib.resources`.
-- [ ] Use it for `constants.IMG_FOLDER` and `STYLE_FILE`, every `loadUiType('gui/ui_files/…')`, the `os.getcwd()` uses in `gui/qt_widgets/dialogs.py` and `gui/gui_utils.py`, and the splash image in `main_window.py`.
-- [ ] Read `version` and `requirements.txt` from `program_dir()` instead of `'../version'` / `'../requirements.txt'`. P10 and P15 delete both reads.
+*Step 1 — `paths.py`* (done)
+- [x] `src/paths.py` with the functions above.
+  - Pure functions: they only build paths, and whoever writes a file creates its folders.
+  - Account names are checked against the web's alias rule (letters, digits, `_`), and Windows reserved names are rejected. A bad alias can never point outside its folder.
+  - `major()` is the major of the running code, `constants.PLATFORM_MAJOR = 'v2027'`, in both modes. P5 replaces the constant with the project version.
+- [x] `tests/conftest.py`: puts `src/` on the import path until P10, and points `MEDUSA_HOME` at a temporary folder for every test.
+- [x] Tests in `tests/test_paths.py`:
+  - installed vs developer mode;
+  - `MEDUSA_HOME` redirects both roots;
+  - unsafe account names are rejected.
+- [x] Add `.runtime/` to `.gitignore`.
+
+*Step 2 — packaged files without the CWD* (done)
+- [x] `paths.resource(relative_path) -> str`, e.g. `resource('gui/ui_files/main_window.ui')`. It returns a `str` because its callers are Qt functions. P10 re-implements it with `importlib.resources`.
+- [x] Use it for the 12 `loadUiType` calls, the 20 window icons, the splash image, `style.css`, `get_icon()` and the app templates.
+  - `STYLE_FILE` is deleted, because nothing used it.
+  - `IMG_FOLDER` stays only for unported apps (P14 removes it).
+- [x] Read `version` and `requirements.txt` from `program_dir()` instead of `'../version'` / `'../requirements.txt'`. P10 and P15 delete both reads.
+- [x] Checked that every GUI module imports, and every `.ui` file loads, with the working folder at the repo root.
 
 *Step 3 — `ConfigStore`*
-- [ ] `config_store.py`: `load(name, defaults, version)` / `save()` with backup-and-reset, with tests.
+- [ ] `config_store.py`: `load(name, defaults, version)` / `save()` with backup-and-reset.
+- [ ] Test: a missing file gives defaults; a corrupt file or unknown version is backed up to `.bak` and reset; save then load returns the same values.
 - [ ] Port the five `*_config.json` readers to it. The files stay where they are until step 4.
 
 *Step 4 — accounts and session on JSON*
@@ -210,11 +220,16 @@ In implementation order. Each step is one commit and leaves Platform runnable fr
 - [ ] Configs move to `account_dir(account)`, and `wrap_path()` is deleted.
 - [ ] Apps stay in `src/accounts/<alias>/apps/` until P2: a temporary `paths.legacy_apps_dir(account)` for file operations, and the unchanged module prefix `accounts.<alias>.apps` for imports.
 - [ ] Platform now starts from any folder: `python src/main.py` works from the repo root.
+- [ ] Tests:
+  - "remove account" never deletes user data;
+  - an alias change renames the account's folders, matched by server id;
+  - signing out deletes `session.json`.
 
 *Step 5 — user data per account*
 - [ ] Recordings and studies default to `recordings_dir(account)` / `studies_dir(account)`; both can be changed per account in Settings.
 - [ ] Dialogs that open in `../data`, `../config`, `../apps/`, `../` or `../../channelset/` open in the account's data folder instead. Affected: `apps_panel.py`, `resources.py`, `studies_panel.py`, `log_panel.py`, `lsl_config.py`, `channel_selection_dialogs.py`, `plots_panel_config.py`.
 - [ ] First sign-in: offer to copy the recordings under `~\MEDUSA\v*\` into `recordings\legacy\<version>\`.
+- [ ] Test: the legacy copy leaves the originals in place.
 - [ ] Add "Open data folder" and "Open logs folder" actions to `gui/settings/` (via `QDesktopServices`, which is cross-platform).
 
 *Step 6 — repo cleanup and docs*
@@ -328,9 +343,9 @@ Packaging: `package_app()` validates the manifest, then zips the app folder with
 
 Every `unity_template` app commits `unity/`: the full compiled build (`.exe`, `UnityPlayer.dll`, `_Data/`). Unity sources are stored inconsistently: expanded `unity-src/` (`itaca_nf`), `unity-src.zip` (`rcp`, and the template itself), or missing. Repos are bloated, diffs are unreadable after every recompile, and nobody can tell which commit or Unity version produced a build.
 
-**Proposed solution**
+**Proposed s olution**
 
-Simplified from the previous plan: no Unity CI and no download step for now.
+Simplified fromthe previous plan: no Unity CI and no download step for now.
 - `unity/` goes into `.gitignore`. Each build is attached to the app's GitHub release (uploaded by hand or by a script; Unity CI can come later).
 - `unity-src/` is always expanded, never zipped. Apps without Unity sources say so in their README.
 - `package_app()` (P2) takes `unity/` from the developer's working folder: you build, then you package.
@@ -407,9 +422,11 @@ Platform has no tests and no CI. A change in app loading, acquisition or recordi
 
 **Proposed solution**
 
-Follow the kernel's approach: a low coverage gate that ratchets up, with tests aimed at contracts and the Qt-free core rather than pixels.
-- `tests/` mirrors `src/medusa_platform/`. Use pytest + pytest-qt with `QT_QPA_PLATFORM=offscreen`.
-- Priority targets:
+Platform is a desktop application, not a public API, so it gets **tests for key functions only**: those whose bugs would be silent, would destroy data, or would break every app at once.
+- Anything that fails visibly the moment Platform starts is left to the manual smoke test (`AGENTS.md` §11). That covers GUI layout, dialog defaults and resource paths.
+- There is no coverage gate.
+- `tests/` mirrors `src/medusa_platform/`. Use pytest, and pytest-qt with `QT_QPA_PLATFORM=offscreen` only where Qt is unavoidable. Every test runs with `MEDUSA_HOME` in a temporary folder.
+- Targets:
   - `paths` and `ConfigStore` (P1).
   - Manifest validation, the loader and the package round-trip (P2).
   - Acquisition → `Recorder`, fed by the simulated LSL streams from P14 (P12).
@@ -417,14 +434,14 @@ Follow the kernel's approach: a low coverage gate that ratchets up, with tests a
   - TCP client ↔ server round-trip in one process.
   - The generated `qt_template` app running its whole lifecycle headless (P14).
   - The main window booting offscreen.
-- GitHub Actions: Windows (primary) plus Ubuntu (headless, to catch Windows-only assumptions), Python 3.13, `uv sync --frozen`, ruff, pytest. The coverage gate starts at whatever phase 0 reaches and ratchets up (the kernel went 15 % → 50 %).
+- GitHub Actions: Windows (primary) plus Ubuntu (headless, to catch Windows-only assumptions), Python 3.13, `uv sync --frozen`, ruff, pytest.
 
 **Required changes**
 
 - [ ] Extend `tests/` and `conftest.py`, which start in P1 step 1: offscreen Qt, `MEDUSA_HOME` pointing at `tmp_path`.
 - [ ] Add a workflow reusing the kernel's base (`../TODO.md` E6).
 - [ ] Add each test group above together with the entry it covers.
-- [ ] Document the coverage gate and how to run the tests in `AGENTS.md` §7.
+- [ ] Document the key-functions policy and how to run the tests in `AGENTS.md` §7.
 
 **Dependencies**
 

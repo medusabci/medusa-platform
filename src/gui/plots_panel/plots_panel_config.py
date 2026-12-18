@@ -16,6 +16,7 @@ from pandas.io.pytables import Table
 
 from acquisition import lsl_utils
 import exceptions, constants
+import paths
 
 # MEDUSA
 from gui.qt_widgets import dialogs
@@ -23,7 +24,8 @@ from gui import gui_utils as gu
 from gui.plots_panel import real_time_plots
 
 # Load the .ui files
-ui_plot_config_dialog = loadUiType("gui/ui_files/plot_config_dialog.ui")[0]
+ui_plot_config_dialog = loadUiType(
+    paths.resource('gui/ui_files/plot_config_dialog.ui'))[0]
 
 
 class DropToolButton(QToolButton):
@@ -617,8 +619,8 @@ class ConfigPlotFrameDialog(QDialog, ui_plot_config_dialog):
             self.theme_colors = gu.get_theme_colors('dark') if \
                 theme_colors is None else theme_colors
             self.stl = gu.set_css_and_theme(self, self.theme_colors)
-            self.setWindowIcon(QIcon('%s/medusa_task_icon.png' %
-                                     constants.IMG_FOLDER))
+            self.setWindowIcon(QIcon(
+                paths.resource('gui/images/medusa_task_icon.png')))
             self.setWindowTitle('Plot configuration')
             # Connect signals
             self.comboBox_plot_type.currentIndexChanged.connect(

@@ -59,9 +59,10 @@ GUI_CONFIG_FILE = 'gui_config.json'
 STUDIES_CONFIG_FILE = 'studies_config.json'
 ACCOUNTS_DIR = 'accounts'
 
-# Images folder
+# Images folder, relative to src/. Platform's code uses paths.resource();
+# only apps that have not been ported yet use this (e.g. dream).
+# TODO P14: remove once the apps are ported.
 IMG_FOLDER = 'gui/images'
-STYLE_FILE = 'gui/style.css'
 
 # ============================ CONTROL CONSTANTS ============================= #
 # MEDUSA PLOT STATES

@@ -13,6 +13,7 @@ from medusa import components
 from medusa import meeg, emg, nirs, ecg
 # MEDUSA-PLATFORM MODULES
 import constants, exceptions
+import paths
 from acquisition import lsl_utils
 from gui.qt_widgets import dialogs
 from gui import gui_utils
@@ -953,7 +954,8 @@ class BasicConfigWindow(QDialog):
         # Set style
         self.theme_colors = theme_colors
         self.stl = gui_utils.set_css_and_theme(self, self.theme_colors)
-        self.setWindowIcon(QIcon('gui/images/medusa_task_icon.png'))
+        self.setWindowIcon(QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
         self.setWindowTitle('Default configuration window')
         self.resize(640, 480)
 

@@ -7,9 +7,11 @@ from PySide6 import QtGui, QtWidgets
 from gui import gui_utils
 from gui.qt_widgets import dialogs
 import constants
+import paths
 
 # Load the .ui files
-create_app_dialog = loadUiType('gui/ui_files/create_app_dialog.ui')[0]
+create_app_dialog = loadUiType(
+    paths.resource('gui/ui_files/create_app_dialog.ui'))[0]
 
 
 class CreateAppDialog(QtWidgets.QDialog, create_app_dialog):
@@ -33,8 +35,8 @@ class CreateAppDialog(QtWidgets.QDialog, create_app_dialog):
             self.theme_colors = gui_utils.get_theme_colors('dark') if \
                 theme_colors is None else theme_colors
             self.stl = gui_utils.set_css_and_theme(self, self.theme_colors)
-            self.setWindowIcon(QtGui.QIcon('%s/medusa_task_icon.png' %
-                               constants.IMG_FOLDER))
+            self.setWindowIcon(QtGui.QIcon(
+                paths.resource('gui/images/medusa_task_icon.png')))
             self.setWindowTitle('Create app ')
             # Attributes
             self.apps_manager = apps_manager
@@ -70,11 +72,11 @@ class CreateAppDialog(QtWidgets.QDialog, create_app_dialog):
             # Get template type
             app_template = self.listWidget_app_template.currentItem().text()
             if app_template == 'Empty project':
-                app_template_path = 'templates/empty_template'
+                app_template_path = paths.resource('templates/empty_template')
             elif app_template == 'Qt project':
-                app_template_path = 'templates/qt_template'
+                app_template_path = paths.resource('templates/qt_template')
             elif app_template == 'Unity project':
-                app_template_path = 'templates/unity_template'
+                app_template_path = paths.resource('templates/unity_template')
             else:
                 raise ValueError('Unknown template!')
 

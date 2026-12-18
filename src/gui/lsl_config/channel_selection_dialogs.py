@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 matplotlib.use('QtAgg')
 # MEDUSA-KERNEL IMPORTS
 from medusa import meeg
+import paths
 # MEDUSA IMPORTS
 from gui.qt_widgets.eeg_channel_selection import EEGChannelSelectionPlot
 from gui.qt_widgets.dialogs import MedusaDialog, warning_dialog
@@ -137,9 +138,8 @@ class GeneralChannelSelection(MedusaDialog):
         msg = QMessageBox()
         msg.setIcon(QMessageBox.Warning)
         msg.setWindowTitle("Channel Selection")
-        msg.setWindowIcon(QIcon(os.path.join(
-            os.path.dirname(__file__),
-            '../../gui/images/medusa_task_icon.png')))
+        msg.setWindowIcon(QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
         msg.setText("Do you want to leave this window?")
         msg.setInformativeText("Non-saved changes will be discarded.")
         msg.setStandardButtons(

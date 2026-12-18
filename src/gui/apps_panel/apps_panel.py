@@ -23,9 +23,11 @@ import resources
 from gui import gui_utils as gu
 from gui.qt_widgets import dialogs
 import constants, exceptions
+import paths
 from gui.qt_widgets.dialogs import ThreadProgressDialog
 
-ui_plots_panel_widget = loadUiType('gui/ui_files/apps_panel_widget.ui')[0]
+ui_plots_panel_widget = loadUiType(
+    paths.resource('gui/ui_files/apps_panel_widget.ui'))[0]
 
 
 class AppsPanelWidget(QWidget, ui_plots_panel_widget):
@@ -1197,8 +1199,8 @@ class AppsPanelWindow(QMainWindow):
         self.setCentralWidget(apps_panel_widget)
         gu.set_css_and_theme(self, self.theme_colors)
         # Window title and icon
-        self.setWindowIcon(QIcon('%s/medusa_task_icon.png' %
-                                 constants.IMG_FOLDER))
+        self.setWindowIcon(QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
         self.setWindowTitle('Apps panel')
         # Resize plots window
         self.resize(width, height)

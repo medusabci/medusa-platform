@@ -13,6 +13,7 @@ import utils
 from medusa.settings_schema import *
 from gui.plots_panel import plots_panel_config, real_time_plots
 import constants, exceptions
+import paths
 from gui.qt_widgets import dialogs
 from acquisition import lsl_utils
 from gui import gui_utils as gu
@@ -381,8 +382,8 @@ class PlotsPanelWindow(QMainWindow):
         self.setCentralWidget(plots_panel_widget)
         gu.set_css_and_theme(self, self.theme_colors)
         # Window title and icon
-        self.setWindowIcon(QIcon('%s/medusa_task_icon.png' %
-                                 constants.IMG_FOLDER))
+        self.setWindowIcon(QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
         self.setWindowTitle('Real time plots panel')
         # Resize plots window
         self.resize(width, height)

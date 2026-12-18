@@ -6,9 +6,11 @@ from PySide6.QtGui import *
 # MEDUSA MODULES
 from gui import gui_utils as gu
 import constants, exceptions
+import paths
 
 
-ui_plots_panel_widget = loadUiType('gui/ui_files/log_panel_widget.ui')[0]
+ui_plots_panel_widget = loadUiType(
+    paths.resource('gui/ui_files/log_panel_widget.ui'))[0]
 
 
 class LogPanelWidget(QWidget, ui_plots_panel_widget):
@@ -192,8 +194,8 @@ class LogPanelWindow(QMainWindow):
         self.setCentralWidget(log_panel_widget)
         gu.set_css_and_theme(self, self.theme_colors)
         # Window title and icon
-        self.setWindowIcon(QIcon('%s/medusa_task_icon.png' %
-                                 constants.IMG_FOLDER))
+        self.setWindowIcon(QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
         self.setWindowTitle('Log panel')
         # Resize plots window
         self.resize(width, height)

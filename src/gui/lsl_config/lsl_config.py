@@ -14,14 +14,15 @@ from acquisition import lsl_utils
 from medusa.meeg import meeg_montages
 import exceptions
 import constants
+import paths
 from gui.lsl_config.channel_selection_dialogs import (
     LSLEEGChannelSelection, LSLGeneralChannelSelection)
 
 # Load the .ui files
 ui_main_dialog = loadUiType(
-    'gui/ui_files/lsl_config_dialog.ui')[0]
+    paths.resource('gui/ui_files/lsl_config_dialog.ui'))[0]
 ui_stream_config_dialog = loadUiType(
-    'gui/ui_files/lsl_config_medusa_params_dialog.ui')[0]
+    paths.resource('gui/ui_files/lsl_config_medusa_params_dialog.ui'))[0]
 
 
 class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
@@ -48,8 +49,8 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
             self.theme = 'dark'
             self.theme_colors = theme_colors
             self.stl = gu.set_css_and_theme(self, self.theme_colors)
-            self.setWindowIcon(QtGui.QIcon('%s/medusa_task_icon.png' %
-                               constants.IMG_FOLDER))
+            self.setWindowIcon(QtGui.QIcon(
+                paths.resource('gui/images/medusa_task_icon.png')))
             self.setWindowTitle('Lab streaming layer (LSL) settings')
             # Set up tables
             self.tableWidget_available_streams.horizontalHeader().\
@@ -334,8 +335,8 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
             self.theme_colors = gu.get_theme_colors('dark') if \
                 theme_colors is None else theme_colors
             self.stl = gu.set_css_and_theme(self, self.theme_colors)
-            self.setWindowIcon(QtGui.QIcon('%s/medusa_task_icon.png' %
-                                           constants.IMG_FOLDER))
+            self.setWindowIcon(QtGui.QIcon(
+                paths.resource('gui/images/medusa_task_icon.png')))
             self.setWindowTitle('Stream settings')
             self.resize(600, 400)
             # Params

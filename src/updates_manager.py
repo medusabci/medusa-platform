@@ -9,6 +9,7 @@ import json
 
 import exceptions
 import utils
+import paths
 from gui.qt_widgets import dialogs
 from PySide6.QtWidgets import *
 
@@ -85,7 +86,7 @@ class UpdatesManager:
         if self.platform_release_info['version'] == 'Dev':
             return False, False, None
         # Get requirement of this version
-        with open('../requirements.txt', 'r') as f:
+        with open(paths.program_dir() / 'requirements.txt', 'r') as f:
             requirement = None
             for line in f:
                 if line.find('medusa-kernel') == 0:
@@ -129,7 +130,7 @@ class UpdatesManager:
         try:
             # Temp file
             temp_medusa_src_file = tempfile.TemporaryFile()
-            mds_path = os.path.dirname(os.getcwd())
+            mds_path = str(paths.program_dir())
             # Get latest MEDUSA release
             uri = "https://api.github.com/repos/medusabci/" \
                   "medusa-platform/zipball/%s" % latest_version_info['tag_name']

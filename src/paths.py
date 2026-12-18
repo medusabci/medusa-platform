@@ -40,6 +40,9 @@ ENV_HOME = 'MEDUSA_HOME'
 # TODO P10: parents[2] once this module lives in src/medusa_platform/.
 _PROGRAM_DIR = Path(__file__).resolve().parents[1]
 
+# The folder of Platform's code, where the files shipped with it live
+_CODE_DIR = Path(__file__).resolve().parent
+
 # Names Windows does not allow for files or folders
 _RESERVED_NAMES = {'CON', 'PRN', 'AUX', 'NUL',
                    *('COM%i' % i for i in range(1, 10)),
@@ -72,6 +75,16 @@ def is_installed() -> bool:
 def major() -> str:
     """Major version of the running code, e.g. 'v2027'."""
     return constants.PLATFORM_MAJOR
+
+
+def resource(relative_path: str) -> str:
+    """Absolute path of a file shipped with the code, given relative to the
+    code folder: resource('gui/ui_files/main_window.ui').
+
+    Returns a str because its callers are Qt functions (loadUiType, QIcon,
+    QPixmap)."""
+    # TODO P10: importlib.resources.files('medusa_platform')
+    return str(_CODE_DIR / relative_path)
 
 
 # ============================ INTERNAL STATE ================================ #

@@ -10,9 +10,10 @@ from gui import gui_utils
 from gui.qt_widgets import dialogs
 import exceptions
 import constants
+import paths
 
 # Load the .ui files
-ui_main_dialog = loadUiType('gui/ui_files/login_dialog.ui')[0]
+ui_main_dialog = loadUiType(paths.resource('gui/ui_files/login_dialog.ui'))[0]
 
 
 class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
@@ -38,8 +39,8 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
             theme_colors is None else theme_colors
         self.stl = gui_utils.set_css_and_theme(self, self.theme_colors)
 
-        medusa_task_icon = QtGui.QIcon('%s/medusa_task_icon.png' %
-                                       constants.IMG_FOLDER)
+        medusa_task_icon = QtGui.QIcon(
+            paths.resource('gui/images/medusa_task_icon.png'))
         self.setWindowIcon(medusa_task_icon)
         self.setWindowTitle('Log in to MEDUSA©')
 
