@@ -1,6 +1,5 @@
 import requests
-import json, pickle
-import os, re
+import json
 import exceptions
 
 # Message returned by medusabci.com /api/login/ when the password is correct
@@ -24,6 +23,26 @@ class UserSession:
         self.user_info = None
         # Session
         self.session = requests.Session()
+
+    def to_dict(self):
+        """User info and session cookies, to save the session as JSON."""
+        return {
+            'user_info': self.user_info,
+            'cookies': [{'name': cookie.name, 'value': cookie.value,
+                         'domain': cookie.domain, 'path': cookie.path}
+                        for cookie in self.session.cookies],
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        """Restores a session saved with to_dict()."""
+        user_session = cls()
+        user_session.user_info = data['user_info']
+        for cookie in data['cookies']:
+            user_session.session.cookies.set(
+                cookie['name'], cookie['value'], domain=cookie['domain'],
+                path=cookie['path'])
+        return user_session
 
     def ping(self):
         """Ping to MEDUSA API to check connection and session

@@ -104,9 +104,14 @@ def session_file() -> Path:
     return state_dir() / 'session.json'
 
 
+def accounts_dir() -> Path:
+    """Internal state of every MEDUSA account used on this computer."""
+    return state_dir() / 'accounts'
+
+
 def account_dir(account: str) -> Path:
     """Internal state of one MEDUSA account: account info and settings."""
-    return state_dir() / 'accounts' / _checked(account)
+    return accounts_dir() / _checked(account)
 
 
 def installed_apps_dir(account: str) -> Path:
@@ -149,6 +154,16 @@ def recordings_dir(account: str) -> Path:
 def studies_dir(account: str) -> Path:
     """Default studies folder of the account, shared by all majors."""
     return data_dir(account) / 'studies'
+
+
+def legacy_account_dir(account: str) -> Path:
+    """src/accounts/<account>/, where the account's apps (apps/) and their
+    registry (apps_config.json) still live, because apps are imported by a
+    module name built from this folder.
+
+    TODO P2: apps move to installed_apps_dir() and workspace_apps_dir(), and
+    this function and src/accounts/ are deleted."""
+    return _CODE_DIR / 'accounts' / _checked(account)
 
 
 # ================================ HELPERS =================================== #

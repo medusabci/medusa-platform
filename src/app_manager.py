@@ -19,6 +19,7 @@ from jinja2 import Template
 # INTERNAL MODULES
 import constants
 import exceptions
+import paths
 import utils
 
 
@@ -29,9 +30,14 @@ class AppManager:
         self.accounts_manager = accounts_manager
         self.medusa_interface = medusa_interface
         self.release_info = release_info
-        self.apps_config_file_path = self.accounts_manager.wrap_path(
-            constants.APPS_CONFIG_FILE)
-        self.apps_folder = self.accounts_manager.wrap_path('apps')
+        # TODO P2: installed and workspace apps, imported as medusa_apps.<id>
+        account = self.accounts_manager.account
+        legacy_account_dir = paths.legacy_account_dir(account)
+        self.apps_config_file_path = str(
+            legacy_account_dir / constants.APPS_CONFIG_FILE)
+        self.apps_folder = str(legacy_account_dir / 'apps')
+        # Python package of the apps: they are imported by module name
+        self.apps_package = 'accounts.%s.apps' % account
         self.apps_dict = None
         # Load apps file
         self.load_apps_file()

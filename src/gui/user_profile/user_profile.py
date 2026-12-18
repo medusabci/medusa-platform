@@ -56,9 +56,9 @@ class UserProfileDialog(QtWidgets.QDialog, ui_main_dialog):
             # User info
             self.label_name.setText(self.user_session.user_info['name'])
             self.label_email.setText(self.user_session.user_info['email'])
-            # Delete account
+            # Remove the account from this computer
             self.label_delete_account = \
-                WebsiteProfileQLabel('Delete my account from this computer')
+                WebsiteProfileQLabel('Remove this account from this computer')
             self.label_delete_account.setProperty("class", "profile-link")
             self.label_delete_account.setAlignment(Qt.AlignCenter)
             self.label_delete_account.clicked.connect(self.on_delete_clicked)
@@ -82,11 +82,13 @@ class UserProfileDialog(QtWidgets.QDialog, ui_main_dialog):
         self.logout_signal.emit()
 
     def on_delete_clicked(self):
-        """Go to sign up page"""
+        """Remove the account from this computer"""
         resp = dialogs.confirmation_dialog(
-            text='This will delete all user files and apps from '
-                    'this computer. Are you sure you want to continue?',
-            title='Delete account',
+            text="This removes this account's settings and installed apps "
+                 "from this computer. Your apps in development, recordings "
+                 "and studies are kept. Your medusabci.com account is not "
+                 "affected. Do you want to continue?",
+            title='Remove account from this computer',
             theme_colors=self.theme_colors
         )
         if resp:

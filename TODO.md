@@ -76,7 +76,7 @@ The boundary between phases 0 and 1 is app compatibility:
 
 | ID | Title | Impact | Effort | Status |
 |----|-------|--------|--------|--------|
-| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | In progress (step 3/6 done) |
+| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | In progress (step 4/6 done) |
 | P2 | App manifest v1, loader and packaging | High | Medium | Pending |
 | P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
 | P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
@@ -240,19 +240,25 @@ Tests cover key functions only (P6): eight tests in total, listed in the steps b
   - save then load returns the same values;
   - `read()` never modifies a file the user picked.
 
-*Step 4 — accounts and session on JSON*
-- [ ] Rewrite `accounts_manager.py` on JSON:
-  - `session.json` for the signed-in account and `account.json` per account.
-  - Accounts are matched by server id, and their folders are renamed when the alias changes.
-  - Fix the `'alias'` key bug.
-- [ ] "Remove account from this PC" deletes only `account_dir(account)` and `installed_apps_dir(account)`, never `data_dir(account)`. Replace `on_delete_account()`.
-- [ ] Configs move to `account_dir(account)`, and `wrap_path()` is deleted.
-- [ ] Apps stay in `src/accounts/<alias>/apps/` until P2: a temporary `paths.legacy_apps_dir(account)` for file operations, and the unchanged module prefix `accounts.<alias>.apps` for imports.
-- [ ] Platform now starts from any folder: `python src/main.py` works from the repo root.
-- [ ] Tests:
-  - "remove account" never deletes user data;
-  - an alias change renames the account's folders, matched by server id;
-  - signing out deletes `session.json`.
+*Step 4 — accounts and session on JSON, signing in first* (done)
+- [x] Rewrite `accounts_manager.py` on JSON, with no Qt and no pickle:
+  - `session.json` holds the signed-in account: user info and the session cookie (`UserSession.to_dict()` / `from_dict()`).
+  - `account.json` per account holds id, alias, name and email.
+  - Accounts are matched by server id, and their folders (state, user data, and the old apps folder) are renamed when the alias changes.
+  - This removes the `'alias'` key bug.
+- [x] Sign in first. `main.py` shows the login dialog before the main window when nobody is signed in.
+  - Every main window belongs to one account. "Sign out" and "Remove this account from this computer" close it, and another account can sign in.
+  - This fixes the step 3 regression, where configs loaded before sign-in. It also stops the previous account's layout from surviving an account switch.
+- [x] "Remove this account from this computer" (it was "Delete my account") deletes only `account_dir(account)`: settings and installed apps. It never deletes user data or apps in development.
+- [x] Configs move to `account_dir(account)` through `config_file()`, and `wrap_path()` and `ACCOUNTS_DIR` are deleted.
+- [x] Apps stay in `src/accounts/<alias>/` until P2:
+  - `paths.legacy_account_dir(account)` holds `apps/` and `apps_config.json` (absolute paths);
+  - `AppManager.apps_package` gives the module prefix `accounts.<alias>.apps`.
+- [x] Platform starts from any folder: `python src/main.py` from the repo root reaches the login dialog.
+- [x] Tests:
+  - removing an account keeps user data and apps;
+  - an alias changed on the web renames the account's folders;
+  - signing out deletes the session, which otherwise survives a restart with its cookie.
 
 *Step 5 — user data per account*
 - [ ] Recordings and studies default to `recordings_dir(account)` / `studies_dir(account)`; both can be changed per account in Settings.

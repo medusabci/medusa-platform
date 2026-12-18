@@ -11,7 +11,7 @@ from PySide6.QtCore import QByteArray
 from PySide6.QtGui import *
 
 # MEDUSA
-import resources, exceptions, accounts_manager, app_manager
+import resources, exceptions, app_manager
 import updates_manager
 import paths
 import config_store
@@ -24,7 +24,6 @@ from gui.create_app import create_app
 from gui.apps_panel import apps_panel
 from gui.log_panel import log_panel
 from gui.studies_panel import studies_panel
-from gui.user_profile import login
 from gui.user_profile import user_profile
 from gui.qt_widgets.dialogs import *
 from gui.qt_widgets.dialogs import ThreadProgressDialog
@@ -38,8 +37,11 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     """ This class represents the main GUI of medusa. All the modules that are
     needed in the working flow are instantiated here, so this is the only class
     you have to change in order to add or change modules.
+
+    The window belongs to the account signed in to accounts_manager. Signing
+    out or removing the account closes it (see main.py).
     """
-    def __init__(self):
+    def __init__(self, accounts_manager):
         QMainWindow.__init__(self)
 
         # Load versions info
@@ -73,8 +75,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.medusa_interface, self.platform_release_info,
             self.kernel_release_info)
 
-        # Instantiate accounts manager
-        self.accounts_manager = accounts_manager.AccountsManager()
+        # Signed-in account
+        self.accounts_manager = accounts_manager
 
         splash_screen.set_state(50, '')
 
@@ -121,8 +123,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Hide splash screen and show window
         splash_screen.hide()
         self.show()
-        # Set user account and check for updates
-        self.set_up_user_account()
+        # Check for updates
+        self.check_updates()
 
     @exceptions.error_handler(scope='general')
     def set_status(self, msg):
@@ -180,7 +182,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def load_gui_config(self):
         resets = []
         self.gui_config = config_store.load(
-            self.accounts_manager.wrap_path(constants.GUI_CONFIG_FILE),
+            self.accounts_manager.config_file(constants.GUI_CONFIG_FILE),
             self.default_gui_config(), constants.GUI_CONFIG_VERSION,
             on_reset=resets.append)
         if resets:
@@ -198,7 +200,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             s/sum(self.splitter_2.sizes()) for s in self.splitter_2.sizes()]
         # Save config
         config_store.save(
-            self.accounts_manager.wrap_path(constants.GUI_CONFIG_FILE),
+            self.accounts_manager.config_file(constants.GUI_CONFIG_FILE),
             self.gui_config, constants.GUI_CONFIG_VERSION)
 
     @exceptions.error_handler(scope='general')
@@ -321,7 +323,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             # Panel widget
             self.studies_panel_widget = studies_panel.StudiesPanelWidget(
                 self.medusa_interface,
-                self.accounts_manager.wrap_path(constants.STUDIES_CONFIG_FILE),
+                self.accounts_manager.config_file(constants.STUDIES_CONFIG_FILE),
                 self.theme_colors)
             self.studies_panel_widget.selection_signal.connect(
                 self.on_studies_panel_selection)
@@ -401,7 +403,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def set_up_lsl_config(self):
         # Load last config (if available)
         self.lsl_config = config_store.load(
-            self.accounts_manager.wrap_path(constants.LSL_CONFIG_FILE),
+            self.accounts_manager.config_file(constants.LSL_CONFIG_FILE),
             self.default_lsl_config(), constants.LSL_CONFIG_VERSION,
             on_reset=lambda msg: self.print_log(msg, style='warning'))
         # Connect to the saved streams
@@ -460,7 +462,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.app_state,
             self.run_state,
             self.medusa_interface,
-            self.accounts_manager.wrap_path('apps'),
+            self.apps_manager.apps_folder,
             self.gui_config['study_mode'],
             self.gui_config['dev_mode'],
             self.theme_colors)
@@ -486,7 +488,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.lsl_config,
             self.plot_state,
             self.medusa_interface,
-            self.accounts_manager.wrap_path(constants.PLOTS_CONFIG_FILE),
+            self.accounts_manager.config_file(constants.PLOTS_CONFIG_FILE),
             self.theme_colors)
         # Clear layout
         while self.box_plots_panel.layout().count():
@@ -499,13 +501,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Connect external actions
         self.plots_panel_widget.toolButton_plot_undock.clicked.connect(
             self.undock_plots_panel)
-
-    def set_up_user_account(self):
-        # Check session
-        if not self.accounts_manager.check_session():
-            self.open_login_window()
-        else:
-            self.check_updates()
 
     def keyPressEvent(self, key_event):
         # TODO: define some shortcuts
@@ -667,29 +662,9 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
     @exceptions.error_handler(scope='general')
     def open_account_window(self):
-        if not self.accounts_manager.check_session():
-            self.open_login_window()
-        else:
-            self.open_user_profile_window()
+        self.open_user_profile_window()
 
     # =========================== USER ACCOUNT =============================== #
-    def open_login_window(self):
-        # Login
-        self.login_window = login.LoginDialog(
-            user_session=self.accounts_manager.current_session,
-            theme_colors=self.theme_colors)
-        # Connect signals
-        self.login_window.error_signal.connect(self.handle_exception)
-        # Block execution
-        self.login_window.exec()
-        # Login actions
-        if self.login_window.success:
-            self.accounts_manager.on_login()
-            self.reset_panels()
-            self.check_updates()
-        else:
-            self.close()
-
     def open_user_profile_window(self):
         self.user_profile_window = user_profile.UserProfileDialog(
             user_session=self.accounts_manager.current_session,
@@ -700,18 +675,20 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.user_profile_window.exec()
 
     def on_user_logout(self):
-        self.accounts_manager.on_logout()
-        self.open_login_window()
+        # The window belongs to this account, so it closes (main.py then asks
+        # for an account). Closing is refused while an app is running
+        if self.close():
+            self.accounts_manager.sign_out()
 
     def on_user_delete(self):
-        try:
-            self.accounts_manager.on_delete_account()
-        except PermissionError as e:
-            error_dialog(message='MEDUSA does not have permission to perform '
-                                 'this operation. Try to run as administrator',
-                         title='Permission error!',
-                         theme_colors=self.theme_colors)
-        self.open_login_window()
+        # Closing first also saves the GUI config, which is then removed
+        if self.close():
+            try:
+                self.accounts_manager.remove_account()
+            except OSError as e:
+                error_dialog(message='The settings of this account could not '
+                                     'be removed from this computer: %s' % e,
+                             title='Error', theme_colors=self.theme_colors)
 
     # ======================== LAB-STREAMING LAYER =========================== #
     @exceptions.error_handler(scope='general')
@@ -729,7 +706,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.lsl_config_window = \
             lsl_config.LSLConfigDialog(
                 self.lsl_config,
-                self.accounts_manager.wrap_path(constants.LSL_CONFIG_FILE),
+                self.accounts_manager.config_file(constants.LSL_CONFIG_FILE),
                 theme_colors=self.theme_colors)
         self.lsl_config_window.accepted.connect(self.set_lsl_streams)
         self.lsl_config_window.rejected.connect(self.reset_lsl_streams)
@@ -738,7 +715,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def change_lsl_search_mode(self, checked=None):
         self.lsl_config['weak_search'] = not self.lsl_config['weak_search']
         # Update only the weak search field of the saved config
-        lsl_config_file_path = self.accounts_manager.wrap_path(
+        lsl_config_file_path = self.accounts_manager.config_file(
             constants.LSL_CONFIG_FILE)
         saved_lsl_config = config_store.load(
             lsl_config_file_path, self.default_lsl_config(),
@@ -822,7 +799,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     @exceptions.error_handler(scope='general')
     def open_help_about(self, checked=None):
         dialog = AboutDialog(
-            alias=self.accounts_manager.current_session.user_info['alias'],
+            alias=self.accounts_manager.account,
             release_info=self.platform_release_info
         )
         dialog.exec()

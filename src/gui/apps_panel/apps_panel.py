@@ -218,7 +218,7 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
 
     def get_app_module(self, app_key, module):
         app_module = '%s.%s.%s' % \
-                     (self.apps_folder.replace('/', '.'), app_key, module)
+                     (self.apps_manager.apps_package, app_key, module)
         return app_module
 
     @exceptions.error_handler(scope='general')

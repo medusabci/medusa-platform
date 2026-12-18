@@ -62,7 +62,11 @@ STUDIES_CONFIG_FILE = 'studies_config.json'
 STUDIES_CONFIG_VERSION = 1
 # The apps' registry, not a settings file. TODO P2: replaced by discovery
 APPS_CONFIG_FILE = 'apps_config.json'
-ACCOUNTS_DIR = 'accounts'
+# The signed-in account (paths.session_file()) and the info of each account
+# (in paths.account_dir()), see accounts_manager.py
+SESSION_VERSION = 1
+ACCOUNT_FILE = 'account.json'
+ACCOUNT_VERSION = 1
 
 # ============================ CONTROL CONSTANTS ============================= #
 # MEDUSA PLOT STATES
