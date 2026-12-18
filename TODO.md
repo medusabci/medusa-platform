@@ -499,29 +499,33 @@ In implementation order. Each step is one commit per repo and leaves Platform ru
   - `uv build` fails with the message and builds nothing;
   - `uv lock` and `uv sync` are unchanged.
 
-*Step 3 — the MEDUSA launcher (`medusa-platform-exe` repo, mirror X1–X2)*
-- [ ] **Spike first** (in `.venv`, on this PC), confirming that:
-  - a renamed host `.exe` in `.venv\Scripts\` runs Platform with the environment's packages;
+*Step 3 — the MEDUSA launcher (`medusa-platform-exe` repo, mirror X1–X2)* (done, except the first signed release)
+- [x] **Spike**, which confirmed that:
+  - a renamed host `.exe` in an environment's `Scripts\` runs Python with the environment's packages;
   - `Py_Main` is available through `python3.dll`;
-  - apps' child processes start through the launcher and appear nested under "MEDUSA" in Task Manager.
+  - children run as the launcher, nested under it.
 
-  On Windows, `multiprocessing` inside an environment normally starts children with the base `python.exe` (bpo-35797), which would list them as "Python". Platform must point `multiprocessing` at the launcher (`set_executable()`, bypassing that redirect). The spike settles how.
-- [ ] `launcher.c`:
-  - find `pyvenv.cfg` one level up and read its `home`;
-  - load `python3.dll` from there;
-  - with no arguments, run Platform (`src\main.py` of the program folder until P10, then `-m medusa_platform`);
-  - with arguments, pass them through to Python, so child processes work;
-  - if Python cannot be found, show a message box ("reinstall MEDUSA Platform"), never a console.
-- [ ] `launcher.rc`: the MEDUSA icon, and version information (`FileDescription` "MEDUSA", product name, version, publisher, copyright), which is what Task Manager and file properties show.
-- [ ] Build with MSVC from a committed script (CMake or `build.ps1`), and in CI on a Windows runner. Sign with the UVa certificate only when it changes, as the installer is (I7). Publish it as a `medusa-platform-exe` release asset.
-- [ ] Platform side (this repo):
-  - at startup, point `multiprocessing` at `sys.executable` when Platform runs under the launcher (the spike's answer);
-  - any remaining `subprocess` call to a console program uses `CREATE_NO_WINDOW`. The `.bat` and `pip` calls themselves go away in P2 and P15.
-- [ ] Clean the `medusa-platform-exe` repo:
-  - remove the C++ solution, `medusa.bat`, `medusa.sed`, the 57 tracked build outputs and both `medusa.exe`;
-  - add a `.gitignore` for build outputs;
-  - write its `AGENTS.md` and `TODO.md`.
-- [ ] Installer (I2–I3): put the launcher in `env\Scripts\medusa_platform.exe`. Shortcuts and the uninstall entry point to it.
+  On Windows, `multiprocessing` inside an environment normally starts children with the base `python.exe` (bpo-35797). Under the launcher such a child does not start at all, so Platform's fix is required.
+- [x] `launcher.c`:
+  - finds `pyvenv.cfg` one level up and reads its `home`;
+  - loads `python3.dll` from there;
+  - with no arguments, runs `src\main.py` of the program folder (`-m medusa_platform` with P10, X3);
+  - with arguments, passes them through;
+  - errors appear as message boxes;
+  - static C runtime, `/W4 /WX`.
+- [x] `launcher.rc`: the MEDUSA icon, and version information: `FileDescription` **"MEDUSA Platform"** (Analyzer will have its own `.exe`), `CompanyName` "Grupo de Ingeniería Biomédica, Universidad de Valladolid", launcher version 1.0.0.
+- [x] `build.ps1` (MSVC via `vswhere`; `-Sign` for releases), `tests/smoke.ps1`, and the CI workflow (build + smoke test on a Windows runner).
+- [ ] First signed release with the YubiKey, published as a `medusa-platform-exe` release asset (X2).
+- [x] Platform side (this repo):
+  - `src/main.py`, at module level so it also runs in children: under the launcher, `multiprocessing.popen_spawn_win32.WINENV = False`, so children start through the launcher;
+  - "Open in Explorer" (studies panel) uses `QDesktopServices` instead of `explorer` with `shell=True`, which would open a console. This also removes its Linux and macOS branches;
+  - `utils.execute_shell_commands()` uses `CREATE_NO_WINDOW` until P2/P15 delete it.
+- [x] Cleaned the `medusa-platform-exe` repo:
+  - removed the 72 files of the old Visual Studio project (solution, C++ source, build outputs, both `medusa.exe`), `medusa.bat` and `medusa.sed`;
+  - added a `.gitignore`;
+  - wrote `README.md`, `AGENTS.md` and `TODO.md`.
+- [x] Checked: the real Platform runs inside the launcher from `.venv\Scripts\`, started from an unrelated folder, as one "MEDUSA Platform" process.
+- [ ] Installer (I2–I3): put the launcher in `env\Scripts\medusa_platform.exe`. Shortcuts and the uninstall entry point to it. This is done when the installer is rewritten.
 
 *Step 4 — retire the old files*
 - [ ] Delete `requirements.txt`, `dependencies.txt`, `medusa.bat`, `medusa.exe` and `desktop.ini`.

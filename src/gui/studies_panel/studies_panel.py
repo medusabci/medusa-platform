@@ -3,7 +3,6 @@ import json
 import os
 import glob
 import shutil
-import subprocess
 import re
 
 # EXTERNAL MODULES
@@ -281,15 +280,8 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
             self.selected_item_tree)
         element_path = os.path.normpath(element_path)
         if os.path.exists(element_path):
-            # Use 'explorer' command on Windows
-            if os.name == 'nt':
-                subprocess.run(['explorer', element_path], shell=True)
-            # Use 'xdg-open' command on Linux
-            elif os.name == 'posix':
-                subprocess.run(['xdg-open', element_path])
-            # Use 'open' command on macOS
-            elif os.name == 'darwin':
-                subprocess.run(['open', element_path])
+            # The system's file explorer, on every OS, without a console
+            QDesktopServices.openUrl(QUrl.fromLocalFile(element_path))
         else:
             raise ValueError('The folder %s does not exist!' % element_path)
 

@@ -88,11 +88,14 @@ def execute_shell_commands(cmds, progress_dialog=None):
     with open(bat_file_name, 'w') as f:
         for cmd in cmds:
             f.write(cmd + '\n')
-    # Execute bat file
+    # Execute bat file, without a console window under the MEDUSA launcher
+    # (the output is read below). TODO P2/P15: this function is deleted
     with subprocess.Popen('%s' % bat_file_name, shell=True,
                           stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE,
-                          universal_newlines=True) as p:
+                          universal_newlines=True,
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW',
+                                                0)) as p:
         while True:
             if p.poll() is not None:
                 break
