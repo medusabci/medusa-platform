@@ -2,6 +2,9 @@
 
 Attributes
 ----------
+PLATFORM_MAJOR: str
+    Major version of the running code, e.g. 'v2027'. It names the per-major
+    folders (see paths.py).
 LSL_CONFIG_FILE: str
     Default path for the LSL config file to use on Medusa start
 PLOTS_CONFIG_FILE
@@ -40,6 +43,11 @@ MEDUSA_LSL_TYPES: dict
     the values are the class in MEDUSA Kernel that refer to.
 
 """
+
+# ================================== VERSION ================================= #
+# Major version of the running code. It names the per-major folders (paths.py).
+# TODO P5: take it from the version in pyproject.toml.
+PLATFORM_MAJOR = 'v2027'
 
 # =============================== DEFAULT PATHS ============================== #
 # Config files
