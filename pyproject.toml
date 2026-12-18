@@ -1,0 +1,31 @@
+[project]
+name = "medusa-platform"
+version = "2027.0.0.dev0"
+description = "MEDUSA Platform: real-time biosignal acquisition and experiment apps for BCI and cognitive neuroscience"
+readme = "README.md"
+# The Python minor version is fixed for a major's lifetime (TODO.md P15)
+requires-python = "==3.13.*"
+# Only what Platform's own code imports; transitive pins live in uv.lock.
+# Apps declare their own dependencies (TODO.md P2).
+dependencies = [
+    "medusa-kernel>=1.4,<2",  # TODO P12: >=2,<3
+    "PySide6>=6.10",
+    "numpy>=2.4",
+    "scipy>=1.17",
+    "matplotlib>=3.10",
+    "pylsl>=1.18",
+    "requests>=2.32",
+    "cryptography>=46",
+    "jinja2>=3.1",
+    "pillow>=12.1",
+    "platformdirs>=4.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+]
+
+[tool.uv]
+# Not an installable package until TODO.md P10. Developers: see README.md
+package = false

@@ -12,7 +12,6 @@ from PySide6.QtGui import *
 from medusa import components
 from medusa.analysis.time_plot.time_plot import curr_dir
 from medusa.settings_schema import *
-from pandas.io.pytables import Table
 
 from acquisition import lsl_utils
 import exceptions, constants
