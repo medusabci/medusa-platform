@@ -76,7 +76,7 @@ The boundary between phases 0 and 1 is app compatibility:
 
 | ID | Title | Impact | Effort | Status |
 |----|-------|--------|--------|--------|
-| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | In progress (step 5/6 done) |
+| P1 | Runtime state out of the source tree (`paths.py`, per-version configs, no pickle) | High | Medium | Done |
 | P2 | App manifest v1, loader and packaging | High | Medium | Pending |
 | P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
 | P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
@@ -191,7 +191,7 @@ Why these places:
 **Content rules:**
 - A `ConfigStore` reads every config with typed defaults and a `config_version`. An unknown version or invalid content is backed up as `<name>.bak`, logged and replaced by defaults. No migrations: a new major starts with fresh configs.
 - Accounts and session are JSON (`account.json`, `session.json`) holding user info and a token, never pickled objects. Token hardening is P16.
-- The repo drops `data/`, `models/`, `apps/` and `config/`; useful example configs move to `examples/`.
+- The repo drops `data/`, `models/`, `apps/` and `config/`. No example configs are kept: they were in the pre-vNext formats.
 
 **Required changes**
 
@@ -279,9 +279,20 @@ Tests cover key functions only (P6), listed in the steps below.
 - Also removed: a debug `print()` in the EEG channel selection, and dead commented-out code that wrote to `../config/`.
 - Not here: app settings Save/Load (`resources.BasicConfigWindow`) is constructed by the apps themselves, so it changes with the SDK (P14).
 
-*Step 6 — repo cleanup and docs*
-- [ ] Remove `data/`, `models/`, `apps/` and `config/` from the repo; useful example configs move to `examples/`.
-- [ ] Update the tree in `AGENTS.md` §2 and the pitfalls in §10, and document the layout in `medusa-docs`.
+*Step 6 — repo cleanup and docs* (done)
+- [x] Remove `data/`, `models/`, `apps/` and `config/` from the repo: the `config/` and `models/` placeholder `.gitignore` files, and the `apps/*` ignore rule.
+  - `src/.gitignore` keeps only `accounts/`. Its generic `apps/` rule would have hidden P2's `apps/` package.
+  - No `examples/`, because the old configs were in pre-vNext formats.
+- [x] Delete the dead `src/gui/settings/` (PyQt5, never imported).
+- [x] Update `AGENTS.md`:
+  - §2: the tree, plus a new *Where things live* section with the locations, the two modes and `MEDUSA_HOME`;
+  - §4.bis: where apps live until P2, and where packaged apps go;
+  - §5: locations only through `paths.py`, configs only through `config_store`;
+  - §7: the tests;
+  - §10: the pitfalls that are still true;
+  - §11: the smoke test from any folder, isolated runs, tests.
+- [x] Update `../TODO.md` E1 to the settled layout.
+- [x] The layout is documented in `medusa-docs` with the vNext release (mirror row).
 
 Moved to P2, because the current loader imports apps by a module name built from their folder: relocating installed and workspace apps, and copying the workspace on a new major.
 
@@ -938,5 +949,5 @@ A study **is** a BIDS dataset. It follows the kernel 2.0 philosophy:
 | `medusa-installer` | **Written:** [`../medusa-installer/TODO.md`](../medusa-installer/TODO.md) I1–I7 (custom wizard on PySide6 + medusa-style, uv, per-user, three modes, safe uninstall, reproducible build). Pending: its `AGENTS.md` | P15, P11 |
 | `medusa-platform-exe` | Retirement | P15 |
 | `medusa-web` | Manifest v1 validation on upload; `requires_platform` in the versions API. Found in the 2026-12-18 review: `/get-medusa-apps-versions/` returns private apps' versions to anyone who knows their id (filter by the session's access); licences carry `used` and `expiration_date`, but `used` is never set and `expiration_date` is never checked; keep counting Platform starts when update checks become daily | P2, P16 |
-| `medusa-docs` | SDK reference, manifest v1, package layers, 1.x → vNext porting guide, BIDS studies | P2, P14, P17 |
+| `medusa-docs` | SDK reference, manifest v1, package layers, 1.x → vNext porting guide, BIDS studies, where Platform keeps its files and accounts (P1 *Where things live* in `AGENTS.md` §2) | P1, P2, P14, P17 |
 | Each app repo | Port to SDK + kernel 2.0; `_dev` folders → Git branches; Unity builds out of Git | P14, P2, P4 |

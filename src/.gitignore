@@ -1,11 +1,4 @@
-# Folders
+# Apps (independent Git repos) and their registry, apps_config.json, per
+# MEDUSA account. TODO P2: apps move to the state and user-data folders
+# (paths.py) and src/accounts/ goes away.
 accounts/
-apps/
-
-# Config files
-apps_config.json
-lsl_config.json
-plots_config.json
-log_config.json
-session
-

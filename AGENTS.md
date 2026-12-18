@@ -58,15 +58,17 @@ The **core** defines what an app is, how it is loaded, what interface it must im
 
 ```
 medusa-platform/
-├── src/                          ← code (conceptually read-only at runtime)
-│   ├── main.py                   ← entry point
+├── src/                          ← code (read-only at runtime)
+│   ├── main.py                   ← entry point: signs in, then opens the main window
+│   ├── paths.py                  ← every runtime location (see "Where things live")
+│   ├── config_store.py           ← versioned config files (read / load / save)
 │   ├── constants.py
 │   ├── exceptions.py
 │   ├── utils.py
 │   ├── resources.py
 │   │
-│   ├── accounts_manager.py       ← multi-account MEDUSA (login, profiles)
-│   ├── user_session.py           ← active session
+│   ├── accounts_manager.py       ← MEDUSA accounts on this PC, signed-in session
+│   ├── user_session.py           ← medusabci.com session (login, licences)
 │   ├── updates_manager.py        ← Platform / app updates
 │   ├── app_manager.py            ← discovery, load, package_app(),
 │   │                               install_app_bundle()  (APP CONTRACT)
@@ -88,7 +90,6 @@ medusa-platform/
 │   │   ├── log_panel/
 │   │   ├── lsl_config/
 │   │   ├── studies_panel/        ← studies (groups of recordings)
-│   │   ├── settings/
 │   │   ├── user_profile/
 │   │   ├── create_app/           ← wizard to create a new app from a template
 │   │   ├── ui_files/             ← Qt Designer .ui files
@@ -100,23 +101,42 @@ medusa-platform/
 │   │   ├── qt_template/
 │   │   └── unity_template/
 │   │
-│   └── accounts/                 ← runtime: container in repo,
-│                                   contents generated at login (gitignored)
+│   └── accounts/<alias>/         ← the account's apps (independent Git repos) and their
+│                                   registry, apps_config.json (gitignored). Moves out
+│                                   of src/ in TODO P2
 │
+├── tests/                        ← pytest, key functions only (§7)
 ├── art/                          ← assets (in repo)
-├── apps/                         ← runtime: packaged zips (gitignored)
-├── data/                         ← runtime: recordings (gitignored)
-├── models/                       ← runtime: trained models (gitignored)
-├── config/                       ← mix of example configs + local
 ├── requirements.txt              ← INPUT to the installer (today UTF-16, see TODO P5)
-├── medusa.bat / medusa.exe       ← development launchers
-└── README.md
+├── medusa.bat / medusa.exe       ← development launchers (TODO P5 deletes them)
+├── README.md
+└── .runtime/                     ← developer mode: internal state (gitignored)
 ```
+
+### Where things live
+
+`src/paths.py` is the only code that knows a location; nothing else builds a path. Platform runs in one of two modes:
+- **Installed:** the installer wrote `install.json` into the program folder.
+- **Developer mode:** a checkout of the repo, without `install.json`.
+
+| Location | Installed | Developer mode | Contents |
+|---|---|---|---|
+| Program | `%LOCALAPPDATA%\Programs\MEDUSA\Platform\<major>\` (or `Program Files` per machine) | the repo | code and environment; Platform only reads it |
+| Internal state | `%LOCALAPPDATA%\MEDUSA\Platform\<major>\` | `<repo>\.runtime\` | `session.json` (signed-in account); `accounts\<alias>\` (`account.json`, `*_config.json`, installed apps from TODO P2) |
+| User data | `~\MEDUSA\Platform\<alias>\` | the same | `recordings\`, `studies\`, `settings\` (exported files), `apps\<major>\` (TODO P2) |
+
+- `<major>` is `constants.PLATFORM_MAJOR` (`v2027`).
+- State and user data are **per MEDUSA account**, not per OS user.
+- `MEDUSA_HOME` redirects state to `$MEDUSA_HOME\state\<major>\` and user data to `$MEDUSA_HOME\data\`.
+- Rationale and decisions: TODO P1.
 
 ### Non-obvious design decisions
 
-- **Apps are NOT code in Platform's repo.** Each app is an independent Git repo, cloned under `src/accounts/<user>/apps/<app>/` at runtime. Platform discovers and orchestrates them but does not track them (`src/accounts/<user>/apps/*/` is gitignored).
-- **MEDUSA accounts are logical, not OS-level.** `<user>` is the MEDUSA account username (Platform login), not the OS user. Multi-account within the same OS profile is supported.
+- **Apps are NOT code in Platform's repo.** Each app is an independent Git repo, cloned under `src/accounts/<alias>/apps/<app>/` until TODO P2 moves them. Platform discovers and orchestrates them but does not track them (`src/accounts/` is gitignored).
+- **MEDUSA accounts are logical, not OS-level.** `<alias>` is the medusabci.com account (Platform login), not the OS user. Lab members can share one OS user, each with their own settings, apps and data.
+  - Platform signs in before building the main window, and each main window belongs to one account.
+  - Signing out or removing the account closes the window, and `main.py` asks for an account again.
+  - Accounts are matched by their server id, so an alias changed on the web renames the account's folders.
 - **GUI decoupled by panels.** Each panel (`apps_panel`, `plots_panel`, …) is independent; `main_window` composes them. Adding a new plot type does not touch apps.
 - **TCP/IP is for local child processes only.** Not a network protocol; async IPC Platform↔Unity. The protocol is duplicated in Python (`src/tcp/`) and C# (in each `unity-src/` of Unity apps).
 
@@ -133,7 +153,7 @@ medusa-platform/
 
 **Consumed by:**
 - The non-programmer end user via the installed `.exe`.
-- The apps in `src/accounts/<user>/apps/*/` (apps consume Platform's app contract and a subset of its services).
+- The apps in `src/accounts/<alias>/apps/*/` (apps consume Platform's app contract and a subset of its services).
 - `medusa-installer` (consumes `requirements.txt` and the folder structure).
 - `medusa-web` (transports app `.zip` packages produced by `package_app()`).
 
@@ -147,12 +167,15 @@ This section is the extension contract that any app developer needs to know.
 
 Each app is an **independent Git repository** cloned under:
 ```
-medusa-platform/src/accounts/<user>/apps/<app_name>/
+medusa-platform/src/accounts/<alias>/apps/<app_name>/
 ```
 
-This allows developing and testing apps directly integrated with Platform, without installing them as an end user. The folder `accounts/<user>/` is generated dynamically at login (not committed); each account has its own cloned apps and its own configuration files (`apps_config.json`, `gui_config.json`, `lsl_config.json`, `plots_config.json`, `studies_config.json`).
+This allows developing and testing apps directly integrated with Platform, without installing them as an end user. Apps are imported by module name, `accounts.<alias>.apps.<app>` (`AppManager.apps_package`), from this folder.
+- `src/accounts/<alias>/` holds only the account's apps and their registry, `apps_config.json`.
+- The account's settings live in the internal state folder (§2 *Where things live*).
+- TODO P2 moves the apps out of `src/`, into installed apps (state) and apps in development (user data), with a new loader.
 
-`.gitignore` ignores `src/accounts/<user>/apps/*/` — Platform does NOT track app code. Each app manages its own repo independently.
+`src/.gitignore` ignores `accounts/`, so Platform does NOT track app code. Each app manages its own repo independently.
 
 ### Internal structure of an app
 
@@ -201,7 +224,7 @@ It is common to have two versions of the same app coexisting:
 
 ### Packaging and distribution
 
-`package_app()` in `src/app_manager.py` produces a `.zip` that is uploaded to the market at https://medusabci.com/market. `install_app_bundle()` does the inverse on download. Packaged zips appear under `medusa-platform/apps/` (runtime, gitignored).
+`package_app()` in `src/app_manager.py` produces a `.zip` that is uploaded to the market at https://medusabci.com/market. `install_app_bundle()` does the inverse on download. Packaged zips are saved by default in the account's data folder (`~\MEDUSA\Platform\<alias>\`).
 
 The `.zip` format is not versioned or documented (see TODO P3).
 
@@ -211,7 +234,16 @@ The `.zip` format is not versioned or documented (see TODO P3).
 
 - **PySide6 (Qt 6)** for the entire GUI. Edit UIs in Qt Designer (`.ui`), never the generated `.py`.
 - **`asyncio`** for TCP, Qt threads for anything that touches the UI. Do not mix event loops.
-- **`pathlib`** for paths. Never concatenate strings with `\` or `/`. Never assume Windows outside of the points where Platform interacts with the OS (registry, launching exes). Any OS assumption must live isolated (see TODO P8).
+- **Locations only through `paths.py`.** No path strings and nothing relative to the working folder.
+  - Files shipped with the code: `paths.resource('gui/ui_files/x.ui')`.
+  - Everything else: the semantic functions (`account_dir()`, `recordings_dir()`, `settings_dir()`…).
+  - Use `pathlib`; never concatenate strings with `\` or `/`.
+  - Never assume Windows outside the points where Platform interacts with the OS. They will live in `system.py` (TODO P10).
+- **Configs only through `config_store`.** Every config file is a JSON object with `config_version`.
+  - `load()` backs an unusable file up to `.bak` and resets it to defaults.
+  - `read()` is for files the user picks, and never modifies them.
+  - Bump a config's version when old files can no longer be used. There is no migration code.
+- **File dialogs start in the account's folders**, created with `gui_utils.existing_folder()`; each panel receives the folders it needs.
 - **Do not import from apps** in the core. The core only knows the contract (manifest + interface). Apps import from the core, never the other way around.
 - **Standard `logging`** with a single formatter. No `print()` in production.
 - **Docstrings** in NumPy style.
@@ -237,9 +269,12 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
 
 ## 7. Tests and CI
 
-- **Today: no visible tests or CI workflows.**
-- The component with the largest surface area in the ecosystem (GUI, IO, network, app management) and the least covered.
-- Pending: unit tests for `app_manager.py`, `accounts_manager.py`, `cont_rec/`, `acquisition/`; integration tests of TCP locally with a mock client; round-trip tests of `package_app()` ↔ `install_app_bundle()`. See TODO P6.
+- **`tests/` (pytest) covers key functions only**: those whose bugs would be silent, would destroy data, or would break every app at once.
+  - Today that is `paths`, `config_store` and `accounts_manager`.
+  - GUI layout, dialog defaults and resource paths are left to the manual smoke test (§11).
+  - Policy and planned targets: TODO P6.
+- Run: `.venv\Scripts\python -m pytest tests`. Every test runs with `MEDUSA_HOME` in a temporary folder, so nothing touches your real state or data.
+- **No CI yet** (TODO P6).
 
 ---
 
@@ -260,9 +295,12 @@ Any change in `requirements.txt`, folder layout, or entry points must be coordin
 ## 10. Known pitfalls
 
 - **`requirements.txt` in UTF-16 with BOM.** Breaks linters and dependabot. Pending recoding to UTF-8 + `pyproject.toml` (TODO P5).
-- **Runtime mixed with code.** `data/`, `models/`, `apps/`, `config/`, `src/accounts/<user>/` live inside the repo tree. A fresh clone does not get them; long-time devs do. Name clash: `apps/` (zips) vs `src/accounts/<user>/apps/` (app code). See TODO P1 + `../TODO.md` E1.
+- **Apps still live in `src/accounts/<alias>/apps/`** and are imported by module name (`accounts.<alias>.apps.<app>`), also in their child processes. Do not move them until TODO P2's loader exists.
+- **Unported apps assume the working folder is `src/`** (`'gui/images/…'`, `os.getcwd() + '/../config/'`).
+  - Platform itself starts from any folder. To run such apps, start it from `src/` until they are ported (TODO P14).
+  - `dream` also uses the deleted `constants.IMG_FOLDER`.
+- **`gui_utils.get_icon()` rewrites SVG files in `src/gui/images/icons/svg/`** to recolor them, so they show up as modified in Git. Restore them with `git checkout`; TODO P11 replaces it with medusa-style.
 - **Typo `cont_rec/continious_recording.py`** (should be *continuous*). Do not touch without coordination — imported in many places. Renaming candidate, see TODO P9.
-- **`src/accounts/<user>/` mixes configs and cloned apps.** The layout should migrate to separate configs (per-version) from cloned apps (per-version) and from data (shared). See `../TODO.md` E1.
 - **App loader without validation.** Any folder with `main.py` passes. A malformed app can break the loading of others if not isolated.
 - **Apps without real `requirements.txt`** (empty or with a single orphan dep). Apps depend implicitly on whatever Platform's installer has installed. See TODO P2.
 - **`app/` vs `app_dev/` convention by naming, no metadata.** Easy to mix changes by accident. See TODO P2.
@@ -280,10 +318,16 @@ Before touching code:
    git -C medusa-platform status
    git -C medusa-platform branch --show-current
    ```
-2. **Does the task affect an app?** If it is app code, it is NOT committed here — commit in that app's repo (`src/accounts/<user>/apps/*/` are independent repos). If it is the contract / loader / template, yes commit here.
+2. **Does the task affect an app?** If it is app code, it is NOT committed here — commit in that app's repo (`src/accounts/<alias>/apps/*/` are independent repos). If it is the contract / loader / template, yes commit here.
 3. **Touching `app_manager.py` or `accounts_manager.py`?** They are the microkernel's entry points to apps. A change can break ALL apps simultaneously. Test with at least 2 real apps before pushing.
 4. **Touching the TCP protocol (`src/tcp/`)?** Look at every app with `unity-src/`: the contract lives on both sides. Incompatible changes require recompiling builds.
 5. **Touching `requirements.txt`, folder layout, or entry point?** Coordinate with `medusa-installer` before release.
 6. **Touching a template (`src/templates/`)?** Affects future apps, not retroactively. Document in CHANGELOG.
 7. **GUI:** edit `.ui` with Qt Designer, regenerate the `.py` with `pyside6-uic`. Never edit the `.py` by hand.
-8. **Minimum smoke test before commit:** boot Platform from the repo (`python src/main.py` or the `.bat`), log in with a test account, launch a `qt_template` app and a `unity_template` one, verify LSL streams flow and that something gets recorded.
+8. **Minimum smoke test before commit:**
+   - Boot Platform from the repo with `python src/main.py`. It works from any folder; start it from `src/` to run unported apps.
+   - Sign in with a test account.
+   - Launch a `qt_template` app and a `unity_template` one.
+   - Verify that LSL streams flow and that something gets recorded in `~\MEDUSA\Platform\<alias>\recordings\`.
+9. **Isolated runs:** set `MEDUSA_HOME` to an empty folder to start with no account and fresh settings, without touching `.runtime\` or your user data.
+10. **Tests:** `.venv\Scripts\python -m pytest tests` (§7).

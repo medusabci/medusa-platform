@@ -134,7 +134,6 @@ dmypy.json
 
 # Content
 art/*
-apps/*
 lsl/*
 version
 
