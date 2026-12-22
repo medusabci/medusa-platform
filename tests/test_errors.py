@@ -16,7 +16,7 @@ def raised(error):
     """The error with a traceback, as when it is caught."""
     try:
         raise error
-    except Exception as caught:
+    except Exception as caught:  # noqa: BLE001
         return caught
 
 

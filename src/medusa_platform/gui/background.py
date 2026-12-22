@@ -15,7 +15,7 @@ class _Task(QObject):
         result, error = None, None
         try:
             result = function()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             error = e
         try:
             self.done.emit(result, error)

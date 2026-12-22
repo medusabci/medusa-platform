@@ -14,10 +14,6 @@ class UpdatesManager:
         # answers. The kernel is updated only with Platform releases (uv.lock)
         self.platform_versions_info = None
 
-    def handle_exception(self, ex):
-        # Send exception to gui main
-        self.medusa_interface.error(ex)
-
     @staticmethod
     def fetch_platform_versions():
         """Platform's releases on GitHub. main_window runs it in the

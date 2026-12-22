@@ -30,9 +30,6 @@ def sign_in(accounts_manager):
     """Shows the login dialog. Returns False if it is closed without
     logging in."""
     login_dialog = login.LoginDialog(accounts_manager)
-    # TODO P18 step 3: the dialog's error_signal goes with the decorator
-    login_dialog.error_signal.connect(
-        lambda ex: errors.report(ex.exception, doing='signing in'))
     login_dialog.exec()
     return login_dialog.success
 
@@ -61,7 +58,7 @@ def main():
                     if accounts_manager.signed_in_offline else '')
         try:
             main_window = GuiMainClass(accounts_manager)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
             # The window that would show it doesn't exist: show it here
             errors.use_queue(None)
             errors.report(error, doing='starting MEDUSA Platform')

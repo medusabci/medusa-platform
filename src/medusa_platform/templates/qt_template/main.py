@@ -28,15 +28,11 @@ class App(resources.AppSkeleton):
         self.queue_to_gui = mp.Queue()
         self.queue_from_gui = mp.Queue()
 
-    def handle_exception(self, ex):
-        if not isinstance(ex, exceptions.MedusaException):
-            raise ValueError('Unhandled exception')
-        if isinstance(ex, exceptions.MedusaException):
-            # Take actions
-            if ex.importance == 'critical':
-                self.app_gui.force_close = True
-                self.app_gui.working_thread.close_app()
-                ex.set_handled(True)
+    def stop_on_error(self):
+        # An error stopped the app: close its window
+        if self.app_gui is not None:
+            self.app_gui.force_close = True
+            self.app_gui.working_thread.close_app()
 
     def check_lsl_config(self, working_lsl_streams_info):
         # This code is just for demonstration purposes, remove for app
@@ -103,26 +99,20 @@ class App(resources.AppSkeleton):
                 'event_type': 'update_response',
                 'data': lsl_worker.data.shape[0]
             })
-        elif event['event_type'] == 'error':
-            print('event_type')
-            raise event['exception']
         else:
             raise ValueError('Unknown event: %s' % str(event))
 
     def close_app(self, force=False):
         pass
 
-    @exceptions.error_handler(scope='app')
     def on_save_rec_accepted(self):
         file_path, self.rec_info = self.save_file_dialog.get_rec_info()
         rec_streams_info = self.save_file_dialog.get_rec_streams_info()
         self.save_recording(file_path, rec_streams_info)
 
-    @exceptions.error_handler(scope='app')
     def on_save_rec_rejected(self):
         pass
 
-    @exceptions.error_handler(scope='app')
     def save_recording(self, file_path, rec_streams_info):
         # Recording
         rec = components.Recording(

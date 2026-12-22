@@ -1,31 +1,24 @@
 # BUILT-IN MODULES
 from abc import ABC, abstractmethod
-import traceback
 import time
 
 # EXTERNAL MODULES
 import numpy as np
 from PySide6.QtCore import *
 from PySide6.QtGui import QAction
-from scipy import signal as scp_signal, interpolate
+from scipy import signal as scp_signal
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.cm import get_cmap
 from matplotlib import transforms as mtransforms
-import matplotlib.pyplot as plt
 
 # MEDUSA-PLATFORM MODULES
 from scipy.ndimage import gaussian_filter1d
-from scipy.signal.windows import hann
-from scipy.signal import ShortTimeFFT
 from medusa_platform.acquisition import lsl_utils
-from medusa_platform.gui import gui_utils
-from medusa_platform import constants, exceptions
+from medusa_platform import constants, errors, exceptions
 
 # MEDUSA-KERNEL MODULES
 import medusa
-from medusa import meeg
-from medusa.transforms import power_spectral_density, fourier_spectrogram
 from medusa.local_activation import spectral_parameteres
 from medusa.connectivity import amplitude_connectivity, phase_connectivity
 from medusa.plots import head_plots
@@ -461,9 +454,6 @@ class RealTimePlot(ABC):
         # Init widget
         self.init_widget()
 
-    def handle_exception(self, ex):
-        self.medusa_interface.error(ex)
-
     def set_ready(self):
         self.ready = True
 
@@ -492,7 +482,6 @@ class RealTimePlot(ABC):
             self.medusa_interface)
         self.worker.update.connect(self.update_plot_common,
                                    type=Qt.BlockingQueuedConnection)
-        self.worker.error.connect(self.handle_exception)
         self.worker.finished.connect(self.destroy_plot)
         self.fs = self.worker.get_effective_fs()
 
@@ -731,13 +720,8 @@ class RealTimePlot(ABC):
     @abstractmethod
     def update_plot_data(self):
         """Update the plot with the last chunk of signal received in the
-        worker. Since this function is called recursively when a new chunk
-        of signal is received, it must handle errors with the following block:
-            try:
-                pass
-            except Exception as e:
-                self.exception_handler(e)
-        """
+        worker, each time a new chunk of signal arrives. An exception is
+        reported, and the next chunk is drawn again (errors.py)."""
         raise NotImplemented
 
     @abstractmethod
@@ -3055,7 +3039,6 @@ class RealTimePlotWorker(QThread):
     for plotting
     """
     update = Signal(np.ndarray, np.ndarray)
-    error = Signal(Exception)
 
     def __init__(self, plot_state, lsl_stream_info, signal_settings,
                  medusa_interface):
@@ -3081,9 +3064,6 @@ class RealTimePlotWorker(QThread):
                               self.receiver.l_cha,
                               self.receiver.min_chunk_size)
 
-    def handle_exception(self, ex):
-        self.medusa_interface.error(ex)
-
     def get_effective_fs(self):
         if self.signal_settings.get_item_value('downsampling', 'apply'):
             fs = self.fs // self.signal_settings.get_item_value('downsampling', 'factor')
@@ -3091,7 +3071,6 @@ class RealTimePlotWorker(QThread):
             fs = self.fs
         return fs
 
-    @exceptions.error_handler(def_importance='important', scope='plots')
     def run(self):
         error_counter = 0
         self.receiver.flush_stream()
@@ -3099,14 +3078,14 @@ class RealTimePlotWorker(QThread):
             # Get chunks
             try:
                 chunk_data, chunk_times, _ = self.receiver.get_chunk()
-            except exceptions.LSLStreamTimeout as e:
+            except exceptions.LSLStreamTimeout:
                 error_counter += 1
                 if error_counter > 5:
-                    raise exceptions.MedusaException(
-                        e, importance='important',
-                        msg='LSLStreamAppWorker is not receiving signal from '
-                            '%s. Is the device connected?' % self.receiver.name,
-                        scope='app', origin='LSLStreamAppWorker.run')
+                    errors.report(errors.PlatformError(
+                        'No signal from %s. Check that the amplifier is on '
+                        'and streaming.' % self.receiver.name),
+                        stopped=errors.PLOTS)
+                    return
                 else:
                     self.medusa_interface.log(
                         msg='LSLStreamAppWorker is not receiving signal from '

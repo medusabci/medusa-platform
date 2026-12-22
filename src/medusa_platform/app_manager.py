@@ -41,10 +41,6 @@ class AppManager:
         # the background)
         self.apply_latest_versions(None)
 
-    def handle_exception(self, ex):
-        # Send exception to gui main
-        self.medusa_interface.error(ex)
-
     def load_apps_file(self):
         if os.path.isfile(self.apps_config_file_path):
             with open(self.apps_config_file_path, 'r') as f:
@@ -93,13 +89,7 @@ class AppManager:
                         # mode installs any (TODO P2: requires_platform)
                         if paths.is_installed() and \
                                 info['target'] != constants.PLATFORM_MAJOR:
-                            ex = exceptions.IncorrectAppVersionTarget()
-                            self.medusa_interface.error(ex=ex, mode='dialog')
-                            progress_dialog.update_action(
-                                'Error!')
-                            progress_dialog.update_log(
-                                'Installation aborted',
-                                style='error')
+                            raise exceptions.IncorrectAppVersionTarget()
                             progress_dialog.finish()
                             return
                         # Move files from temp dir to final dir
@@ -234,10 +224,10 @@ class AppManager:
             th.join()
             progress_dialog.update_value(90)
 
-        except Exception as e:
-            progress_dialog.update_log('ERROR: %s' % str(e), style='error')
-            progress_dialog.finish()
-            self.handle_exception(e)
+        except Exception:
+            # The window shows the error (apps_panel.on_app_packaged)
+            progress_dialog.update_action('Packaging failed')
+            raise
 
         finally:
             # 4. Clean up temporary directory
@@ -266,10 +256,9 @@ class AppManager:
                     progress_dialog.update_value(
                         int(progress_init_value +
                             (num_files_packaged / n_files * left_pct)))
-        except Exception as e:
-            progress_dialog.update_log('ERROR: %s' % str(e), style='error')
-            progress_dialog.finish()
-            self.handle_exception(e)
+        except Exception:
+            progress_dialog.update_action('Packaging failed')
+            raise
 
     def latest_versions_request(self):
         """A function that asks the market for the latest version of each

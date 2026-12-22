@@ -84,15 +84,6 @@ class AppGui(QtWidgets.QMainWindow):
         self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
         self.show()
 
-    def handle_exception(self, ex):
-        # Notify exception to gui main
-        self.queue_to_manager.put({'event_type': 'error', 'exception': ex})
-        # Treat exception
-        if isinstance(ex, exceptions.MedusaException):
-            if ex.importance == 'critical':
-                self.force_close = True
-                self.close()
-
     def update_response_handler(self, value):
         self.spin_box.setValue(value)
 
@@ -104,27 +95,20 @@ class AppGui(QtWidgets.QMainWindow):
         """ This method is executed when the user wants to close the
         application. All the processes and threads have to be closed
         """
-        try:
-            if self.force_close is False:
-                # POWERING_OFF only if the user press the stop button.
-                if self.run_state.value == constants.RUN_STATE_STOP:
-                    self.working_thread.stop = True
-                    event.accept()
-                else:
-                    dialogs.info_dialog(
-                        message='Please, finish the current run '
-                                'pressing the stop button',
-                        title='Warning'
-                    )
-                    event.ignore()
-            else:
+        if self.force_close is False:
+            # POWERING_OFF only if the user press the stop button.
+            if self.run_state.value == constants.RUN_STATE_STOP:
+                self.working_thread.stop = True
                 event.accept()
-        except Exception as ex:
-            ex = exceptions.MedusaException(
-                ex, importance='critical',
-                scope='app',
-                origin='AppGui/closeEvent')
-            self.handle_exception(ex)
+            else:
+                dialogs.info_dialog(
+                    message='Please, finish the current run '
+                            'pressing the stop button',
+                    title='Warning'
+                )
+                event.ignore()
+        else:
+            event.accept()
 
 
 class AppGuiWorker(QThread):
@@ -141,40 +125,17 @@ class AppGuiWorker(QThread):
         self.queue_to_manager = queue_to_manager
         self.stop = False
 
-    def handle_exception(self, ex):
-        # Notify exception to gui main
-        self.queue_to_manager.put({'event_type': 'error', 'exception': ex})
-        # Treat exception
-        if isinstance(ex, exceptions.MedusaException):
-            if ex.importance == 'critical':
-                self.stop = True
-
     def run(self):
-        try:
-            while not self.stop:
-                time.sleep(1/(self.app_settings.updates_per_min/60))
-                if self.run_state.value == constants.RUN_STATE_RUNNING:
-                    self.queue_to_manager.put({'event_type': 'update_request'})
-                    resp = self.queue_from_manager.get()
-                    if resp['event_type'] == 'update_response':
-                        self.update_response_signal.emit(resp['data'])
-                elif self.run_state.value == constants.RUN_STATE_STOP:
-                    self.close_app()
-
-        except Exception as ex:
-            ex = exceptions.MedusaException(
-                ex, importance='critical',
-                scope='app',
-                origin='AppGuiWorker/run')
-            self.handle_exception(ex)
+        while not self.stop:
+            time.sleep(1/(self.app_settings.updates_per_min/60))
+            if self.run_state.value == constants.RUN_STATE_RUNNING:
+                self.queue_to_manager.put({'event_type': 'update_request'})
+                resp = self.queue_from_manager.get()
+                if resp['event_type'] == 'update_response':
+                    self.update_response_signal.emit(resp['data'])
+            elif self.run_state.value == constants.RUN_STATE_STOP:
+                self.close_app()
 
     def close_app(self):
-        try:
-            self.close_signal.emit()
-            self.stop = True
-        except Exception as ex:
-            ex = exceptions.MedusaException(
-                ex, importance='unknown',
-                scope='app',
-                origin='AppGuiWorker/finish_run')
-            self.handle_exception(ex)
+        self.close_signal.emit()
+        self.stop = True

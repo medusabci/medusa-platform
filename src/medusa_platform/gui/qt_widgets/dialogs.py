@@ -28,26 +28,23 @@ class MedusaDialog(QDialog):
     """
     def __init__(self, window_title, theme_colors=None, width=480, heigh=270,
                  pos_x=None, pos_y=None):
-        try:
-            super().__init__()
-            # Set style
-            self.theme_colors = gui_utils.get_theme_colors('dark') if \
-                theme_colors is None else theme_colors
-            self.stl = gui_utils.set_css_and_theme(self, self.theme_colors)
-            self.setWindowIcon(QIcon(
-                paths.resource('gui/images/medusa_task_icon.png')))
-            self.setWindowTitle(window_title)
-            if pos_x is not None and pos_y is not None:
-                self.move(pos_x, pos_y)
-            if width is not None and heigh is not None:
-                self.resize(width, heigh)
+        super().__init__()
+        # Set style
+        self.theme_colors = gui_utils.get_theme_colors('dark') if \
+            theme_colors is None else theme_colors
+        self.stl = gui_utils.set_css_and_theme(self, self.theme_colors)
+        self.setWindowIcon(QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
+        self.setWindowTitle(window_title)
+        if pos_x is not None and pos_y is not None:
+            self.move(pos_x, pos_y)
+        if width is not None and heigh is not None:
+            self.resize(width, heigh)
 
-            layout = self.create_layout()
-            if layout is None:
-                raise ValueError('Layout is None')
-            self.setLayout(layout)
-        except Exception as ex:
-            raise ex
+        layout = self.create_layout()
+        if layout is None:
+            raise ValueError('Layout is None')
+        self.setLayout(layout)
 
     def create_layout(self):
         """Creates the layout of the dialog. Reimplement this method to create

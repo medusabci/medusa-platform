@@ -6,9 +6,7 @@ from PySide6.QtGui import *
 from PySide6.QtCore import Qt
 import numpy as np
 # Medusa imports
-from medusa_platform import constants
 from medusa_platform import paths
-from medusa_platform import exceptions
 from medusa_platform.gui.themes import themes
 
 # ------------------------------- QT UTILS ----------------------------------- #

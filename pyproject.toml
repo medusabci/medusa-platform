@@ -51,10 +51,11 @@ extend-exclude = ["src/accounts"]
 
 [tool.ruff.lint]
 # Code that cannot run: syntax errors, undefined names, `return` or `break`
-# out of place, invalid comparisons. And no print(): Platform logs
-# (medusa_platform/logs.py, TODO.md P18). Style rules are added as P11-P14
-# rewrite the code (TODO.md P6).
-select = ["E9", "F63", "F7", "F82", "T20"]
+# out of place, invalid comparisons. No print(): Platform logs (logs.py). No
+# bare `except:`, no swallowed exception, and no `except Exception` except at
+# the catch points, marked `# noqa: BLE001`: errors rise (errors.py, TODO.md
+# P18). Style rules are added as P11-P14 rewrite the code (TODO.md P6).
+select = ["E9", "F63", "F7", "F82", "T20", "E722", "S110", "BLE001"]
 
 [tool.ruff.lint.per-file-ignores]
 # Scripts for developers, run from a console

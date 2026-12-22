@@ -30,18 +30,13 @@ class App(resources.AppSkeleton):
         theme_colors = gui_utils.get_theme_colors('dark')
         self.log_color = theme_colors['THEME_TEXT_ACCENT']
 
-    def handle_exception(self, ex):
-        if not isinstance(ex, exceptions.MedusaException):
-            raise ValueError('Unhandled exception')
-        if isinstance(ex, exceptions.MedusaException):
-            # Take actions
-            if ex.importance == 'critical':
-                if self.app_controller.unity_state != \
-                        app_constants.UNITY_DOWN:
-                    self.app_controller.send_command(
-                        {"event_type": "exception"})
-                self.app_controller.close()
-                ex.set_handled(True)
+    def stop_on_error(self):
+        # An error stopped the app: close Unity
+        if self.app_controller is None:
+            return
+        if self.app_controller.unity_state != app_constants.UNITY_DOWN:
+            self.app_controller.send_command({"event_type": "exception"})
+        self.app_controller.close()
 
     def check_lsl_config(self, working_lsl_streams_info):
         # This code is just for demonstration purposes, remove for app
@@ -173,7 +168,6 @@ class App(resources.AppSkeleton):
         self.medusa_interface.app_state_changed(
             mds_constants.APP_STATE_OFF)
 
-    @exceptions.error_handler(scope='app')
     def process_event(self, event):
         # self.send_to_log('Message from Unity: %s' % str(event))
         if event["event_type"] == 'request_samples':
@@ -184,17 +178,14 @@ class App(resources.AppSkeleton):
             self.app_controller.send_command({"event_type": "samplesUpdate",
                                               "no_samples": no_samples})
 
-    @exceptions.error_handler(scope='app')
     def on_save_rec_accepted(self):
         file_path, self.rec_info = self.save_file_dialog.get_rec_info()
         rec_streams_info = self.save_file_dialog.get_rec_streams_info()
         self.save_recording(file_path, rec_streams_info)
 
-    @exceptions.error_handler(scope='app')
     def on_save_rec_rejected(self):
         pass
 
-    @exceptions.error_handler(scope='app')
     def save_recording(self, file_path, rec_streams_info):
         # Recording
         rec = components.Recording(

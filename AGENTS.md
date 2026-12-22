@@ -70,7 +70,7 @@ medusa-platform/
 │   │   │                           report(), when a dialog opens (TODO P18)
 │   │   ├── config_store.py       ← versioned config files (read / load / save)
 │   │   ├── constants.py
-│   │   ├── exceptions.py
+│   │   ├── exceptions.py         ← expected errors (PlatformError) of LSL, settings
 │   │   ├── utils.py
 │   │   ├── resources.py          ← what apps build on today; TODO P14 splits it
 │   │   │                           into the SDK
@@ -291,7 +291,8 @@ The `.zip` format is not versioned or documented (see TODO P3).
   - **Work the user waits for that runs in a worker thread goes through `gui/background.run`**, so that its error comes back to the GUI thread and gets its dialog.
   - Exceptions nobody catches, in a Qt slot, a timer or a thread, are reported too (`errors.catch_uncaught()`), and Platform goes on.
   - Errors cross processes as an `errors.Report`, plain text, never as exception objects. The main window shows the reports of every process (`GuiMainClass.show_error`), and notices an app process that dies without one (`watch_app`).
-  - **Still in the code until P18 step 3:** the `@exceptions.error_handler` decorator, `MedusaException` and the `handle_exception` methods. Don't add new ones: the main window passes what they catch to `errors.py`.
+  - **Catch points:** the few places where an error is caught on purpose and reported, so that something can go on. Each is marked `# noqa: BLE001`, which the lint rule requires: the app's process and its manager thread (`resources.py`), each panel as the main window is built, each plot, the session runner, `gui/background.run`, and Platform's start (`__main__.py`). Anywhere else, `except Exception` is a lint error, unless the handler logs the traceback (`logger.exception`) or re-raises.
+  - **Apps:** an exception that leaves an app's code stops the app, and Platform tells the user. The app doesn't catch it to report it. To close what it opened when that happens (a Unity window), it overrides `stop_on_error()`.
 - **Docstrings** in NumPy style.
 
 ---
@@ -326,7 +327,7 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
 
   The `medusabci` fixture stands in for medusabci.com's sign-in, online or offline.
 - A modal dialog would block a test forever. `test_main_window.py` intercepts `QDialog.exec` / `exec_`; Qt's static dialogs (`QMessageBox.question()`, `QFileDialog.getOpenFileName()`…) can't be intercepted, and pytest prints every thread's traceback after 60 s.
-- **Lint:** `uv run ruff check`, with only the rules for code that cannot run (syntax errors, undefined names). Style rules come as TODO P10–P14 rewrite the code. Ruff cannot check names in files with `import *`.
+- **Lint:** `uv run ruff check`, with the rules for code that cannot run (syntax errors, undefined names), no `print()` (`T20`), and no swallowed errors (`E722`, `S110`, `BLE001`; §5). Style rules come as TODO P10–P14 rewrite the code. Ruff cannot check names in files with `import *`.
 - **CI:** `.github/workflows/tests.yml`, on Windows, on every push to `developers` and `master` and every pull request.
   - It runs `uv sync --locked`, which fails if `uv.lock` is out of date with `pyproject.toml`, then ruff, then pytest.
   - There is no coverage gate.
@@ -358,6 +359,7 @@ Any change in `pyproject.toml`, `uv.lock`, the folder layout or the entry point 
 - **App loader without validation.** Any folder with `main.py` passes. A malformed app can break the loading of others if not isolated.
 - **Apps without real `requirements.txt`** (empty or with a single orphan dep). Apps depend implicitly on whatever Platform's installer has installed. See TODO P2.
 - **`app/` vs `app_dev/` convention by naming, no metadata.** Easy to mix changes by accident. See TODO P2.
+- **`QApplication.processEvents()` called from Python hands a slot's exception back to the caller** (PySide 6.8+) instead of the hooks, so the user never sees it. Platform doesn't call it: to wait, run a short `QEventLoop` (as `tests/test_main_window.py` does). `app.exec()`, a dialog's `exec()` and `QEventLoop` send it to the hooks.
 - **Unity builds (`unity/`) committed** in app repos; some `unity-src` as `.zip`, others expanded. See TODO P4.
 - **Platform↔Unity TCP without schema.** Any message change forces manual recompilation of every build. See `../TODO.md` E3.
 

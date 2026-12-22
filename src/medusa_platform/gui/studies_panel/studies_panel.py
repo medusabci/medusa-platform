@@ -13,7 +13,7 @@ from PySide6.QtGui import *
 # MEDUSA MODULES
 from medusa_platform.gui import gui_utils as gu
 from medusa_platform.gui.qt_widgets import dialogs
-from medusa_platform import constants, errors, exceptions, system
+from medusa_platform import constants, errors, system
 from medusa_platform import paths
 from medusa_platform import config_store
 
@@ -59,71 +59,50 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
                 msg, style='warning'))
         self.update_studies_panel()
 
-    def handle_exception(self, ex):
-        # # Treat exception
-        # if not isinstance(ex, exceptions.MedusaException):
-        #     ex = exceptions.MedusaException(
-        #         ex, importance='unknown',
-        #         scope='studies',
-        #         origin='studies_panel/studies_panel/handle_exception')
-        # # Notify exception to gui main
-        self.medusa_interface.error(ex)
-
-    @exceptions.error_handler(scope='studies')
     def set_undocked(self, undocked):
         self.undocked = undocked
         self.reset_tool_bar_studies_buttons()
 
-    @exceptions.error_handler(scope='studies')
     def reset_tool_bar_studies_buttons(self):
-        try:
-            # Set icons in buttons
-            self.toolButton_studies_refresh.setIcon(
-                gu.get_icon("refresh.svg", self.theme_colors))
-            # self.toolButton_studies_config.setToolTip('Refresh')
-            # self.toolButton_studies_config.setIcon(
-            #     gu.get_icon("settings.svg", self.theme_colors))
-            # self.toolButton_studies_config.setToolTip('Studies settings')
-            self.lineEdit_studies_path.setDisabled(True)
-            self.toolButton_studies_set_path.setIcon(
-                gu.get_icon("folder.svg", self.theme_colors))
-            self.toolButton_studies_set_path.setToolTip('Set root path')
-            if self.undocked:
-                self.toolButton_studies_undock.setIcon(
-                    gu.get_icon("open_in_new_down.svg", self.theme_colors))
-                self.toolButton_studies_undock.setToolTip(
-                    'Redock in main window')
-            else:
-                self.toolButton_studies_undock.setIcon(
-                    gu.get_icon("open_in_new.svg", self.theme_colors))
-                self.toolButton_studies_undock.setToolTip('Undock')
-        except Exception as e:
-            self.handle_exception(e)
+        # Set icons in buttons
+        self.toolButton_studies_refresh.setIcon(
+            gu.get_icon("refresh.svg", self.theme_colors))
+        # self.toolButton_studies_config.setToolTip('Refresh')
+        # self.toolButton_studies_config.setIcon(
+        #     gu.get_icon("settings.svg", self.theme_colors))
+        # self.toolButton_studies_config.setToolTip('Studies settings')
+        self.lineEdit_studies_path.setDisabled(True)
+        self.toolButton_studies_set_path.setIcon(
+            gu.get_icon("folder.svg", self.theme_colors))
+        self.toolButton_studies_set_path.setToolTip('Set root path')
+        if self.undocked:
+            self.toolButton_studies_undock.setIcon(
+                gu.get_icon("open_in_new_down.svg", self.theme_colors))
+            self.toolButton_studies_undock.setToolTip(
+                'Redock in main window')
+        else:
+            self.toolButton_studies_undock.setIcon(
+                gu.get_icon("open_in_new.svg", self.theme_colors))
+            self.toolButton_studies_undock.setToolTip('Undock')
 
-    @exceptions.error_handler(scope='studies')
     def set_up_tool_bar_studies(self):
         """This method creates the QAction buttons displayed in the toolbar
         """
-        try:
-            # Creates QIcons for the app tool bar
-            self.reset_tool_bar_studies_buttons()
-            # Connect signals to functions
-            self.toolButton_studies_refresh.clicked.connect(
-                self.update_studies_panel)
-            # self.toolButton_studies_config.clicked.connect(
-            #     self.open_studies_config_dialog)
-            self.toolButton_studies_set_path.clicked.connect(
-                self.set_root_path)
-        except Exception as e:
-            self.handle_exception(e)
+        # Creates QIcons for the app tool bar
+        self.reset_tool_bar_studies_buttons()
+        # Connect signals to functions
+        self.toolButton_studies_refresh.clicked.connect(
+            self.update_studies_panel)
+        # self.toolButton_studies_config.clicked.connect(
+        #     self.open_studies_config_dialog)
+        self.toolButton_studies_set_path.clicked.connect(
+            self.set_root_path)
 
-    @exceptions.error_handler(scope='studies')
     def save_studies_config(self):
         config_store.save(self.studies_config_file_path,
                           self.studies_panel_config,
                           constants.STUDIES_CONFIG_VERSION)
 
-    @exceptions.error_handler(scope='studies')
     def set_root_path(self, checked=None):
         # Choose the folder that contains the studies
         studies_root_path = QFileDialog.getExistingDirectory(
@@ -132,11 +111,9 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         self.update_studies_panel()
         self.save_studies_config()
 
-    @exceptions.error_handler(scope='studies')
     def open_studies_config_dialog(self, checked=None):
         raise NotImplementedError()
 
-    @exceptions.error_handler(scope='studies')
     def custom_sort_key(self, element_path):
         """This function provides custom keys to sort the elements of the tree
         model. For instance, it will sort ['S1', 'S10', 'S2', 'S100',
@@ -152,10 +129,10 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         """More logical sort function for the tree models of the panel """
         try:
             array.sort(key=self.custom_sort_key)
-        except:
+        except TypeError:
+            # Names that mix numbers and text can't be compared that way
             array.sort()
 
-    @exceptions.error_handler(scope='studies')
     def update_studies_panel(self, checked=None):
         # Clean variables
         self.selected_item_type = None
@@ -205,7 +182,6 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
             self.tree_model.appendRow(root_item)
             self.treeView_studies.setExpanded(root_item.index(), True)
 
-    @exceptions.error_handler(scope='studies')
     def on_custom_context_menu_requested(self, pos):
         # Create context menu
         menu = QMenu(self)
@@ -223,7 +199,6 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         menu.addAction(open_action)
         menu.popup(self.treeView_studies.viewport().mapToGlobal(pos))
 
-    @exceptions.error_handler(scope='studies')
     def on_create_element(self, checked=None):
         # Check errors
         if 'root_path' not in self.studies_panel_config:
@@ -250,7 +225,6 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         dialog.exec_()
         self.update_studies_panel()
 
-    @exceptions.error_handler(scope='studies')
     def on_edit_element(self, checked=None):
         dialog = CreateElementDialog(self.selected_item_type,
                                      self.selected_item_tree,
@@ -259,7 +233,6 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         dialog.exec_()
         self.update_studies_panel()
 
-    @exceptions.error_handler(scope='studies')
     def on_delete_element(self, checked=None):
         element_path = self.get_element_dir(
             self.studies_panel_config['root_path'],
@@ -276,7 +249,6 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         shutil.rmtree(element_path)
         self.update_studies_panel()
 
-    @exceptions.error_handler(scope='studies')
     def on_open_in_explorer(self, checked=None):
         element_path = self.get_element_dir(
             self.studies_panel_config['root_path'],
@@ -288,7 +260,6 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
             raise errors.PlatformError(
                 'The folder %s no longer exists.' % element_path)
 
-    @exceptions.error_handler(scope='studies')
     def on_item_selected(self, selected_item, deselected_item):
         selected_item_indexes = selected_item.indexes()
         selected_item_index = selected_item_indexes[0]
@@ -351,13 +322,11 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         self.tabWidget_studies.setCurrentIndex(tab_idx)
         self.selection_signal.emit()
 
-    @exceptions.error_handler(scope='studies')
     def clear_tab_widget(self):
         # Clean tab widget
         while self.tabWidget_studies.count() > 0:
             self.tabWidget_studies.removeTab(0)
 
-    @exceptions.error_handler(scope='studies')
     def get_element_dir(self, root_path, selected_item_tree) -> str:
         for item in selected_item_tree:
             root_path += '/%s' % item['item_name']
@@ -479,11 +448,9 @@ class CreateElementDialog(dialogs.MedusaDialog):
             # Call accept to close the dialog
             self.accept()
         except json.decoder.JSONDecodeError as e:
-            dialogs.error_dialog('Error in the JSON code: %s' % str(e),
-                                 'Error!')
-        except Exception as e:
-            dialogs.error_dialog('Error: %s' % str(e),
-                                 'Error!')
+            raise errors.PlatformError(
+                'The data is not valid JSON: %s. Correct it and save '
+                'again.' % e) from e
 
     def on_reject(self) -> None:
         # Call reject to close the dialog

@@ -1,9 +1,7 @@
 # PYTHON MODULES
 import glob
-import sys
 import json
 import importlib
-import threading
 import time
 import warnings
 import os
@@ -24,7 +22,7 @@ from medusa_platform.gui import background
 from medusa_platform.gui import gui_utils as gu
 from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui.user_profile import login
-from medusa_platform import constants, exceptions
+from medusa_platform import constants
 from medusa_platform import paths
 from medusa_platform.gui.qt_widgets.dialogs import ThreadProgressDialog
 
@@ -36,7 +34,6 @@ ui_plots_panel_widget = loadUiType(
 
 class AppsPanelWidget(QWidget, ui_plots_panel_widget):
 
-    error_signal = Signal(Exception)
     # The user chose another default folder for recordings
     recordings_folder_changed = Signal(str)
 
@@ -71,10 +68,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         self.set_up_apps_area()
         # Set up tool bar
         self.set_up_tool_bar_app()
-
-    def handle_exception(self, mds_ex):
-        # Send exception to gui main
-        self.error_signal.emit(mds_ex)
 
     def set_up_tool_bar_app(self):
         """ This method creates the QAction buttons displayed in the toolbar
@@ -229,7 +222,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                      (self.apps_manager.apps_package, app_key, module)
         return app_module
 
-    @exceptions.error_handler(scope='general')
     def wait_until_app_closed(self, interval=0.1, timeout=1):
         success = True
         start = time.time()
@@ -240,7 +232,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             time.sleep(interval)
         return success
 
-    @exceptions.error_handler(scope='general')
     def terminate_app_process(self, kill=False):
         """Terminates the app process. Kill should be True only if it is
         critical to close the app"""
@@ -275,22 +266,18 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             widget.app_package.connect(self.package_app)
             widget.app_uninstall.connect(self.uninstall_app)
 
-    @exceptions.error_handler(scope='general')
     def on_app_selected(self, checked=None):
         self.toolButton_app_power.setDisabled(False)
         self.toolButton_app_config.setDisabled(False)
 
-    @exceptions.error_handler(scope='general')
     def update_apps_panel(self):
         self.fill_apps_panel()
         self.apps_panel_grid_widget.arrange_panel(
             self.apps_panel_grid_widget.width())
 
-    @exceptions.error_handler(scope='general')
     def update_working_lsl_streams(self, working_lsl_streams):
         self.working_lsl_streams = working_lsl_streams
 
-    @exceptions.error_handler(scope='general')
     def resizeEvent(self, event):
         # w = event.size().width()
         w_scr = self.scrollArea_apps.width()
@@ -300,7 +287,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         self.undocked = undocked
         self.reset_tool_bar_app_buttons()
 
-    @exceptions.error_handler(scope='app')
     def app_power(self, checked=None):
         """ This function starts the paradigm. Once the paradigm is powered, it
         can only be stopped with stop button
@@ -337,8 +323,11 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                         self.app_settings = \
                             app_settings_mdl.Settings.from_serializable_obj(
                                 self.app_settings.to_serializable_obj())
-                    except Exception as e:
-                        # The settings module might have changed
+                    except Exception:
+                        # The settings module changed: the app's defaults
+                        logger.warning("The app's settings don't fit its reloaded "
+                                       'code: using its defaults',
+                                       exc_info=True)
                         self.app_settings = None
             # Get app settings
             if self.app_settings is None or not same_sett_type:
@@ -372,7 +361,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             self.run_state.value = constants.RUN_STATE_READY
             self.current_app_key = current_app_key
 
-    @exceptions.error_handler(scope='app')
     def app_play(self, checked=None):
         """ Starts a run with specified settings. The run will be recorded"""
         if self.app_state.value is constants.APP_STATE_ON and \
@@ -397,7 +385,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                 # Feedback
                 self.medusa_interface.log("Run resumed")
 
-    @exceptions.error_handler(scope='app')
     def app_stop(self, checked=None):
         """ Stops the run"""
         if self.app_state.value is constants.APP_STATE_ON:
@@ -421,15 +408,12 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             if self.fake_user is not None:
                 self.fake_user.continue_to_next_run = True
 
-    @exceptions.error_handler(scope='general')
     def app_config(self, checked=None):
         """ Launches the config UI for the selected run """
         # Check app selected
         current_app_key = self.apps_panel_grid_widget.get_selected_app()
         if current_app_key is None:
-            dialogs.error_dialog(message='Please, select an app to config.',
-                                 title='Error!',
-                                 theme_colors=self.theme_colors)
+            raise errors.PlatformError('Select an app first.')
         app_settings_mdl = importlib.import_module(
             self.get_app_module(current_app_key, 'settings'))
         same_sett_type = isinstance(
@@ -441,8 +425,11 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                     self.app_settings = \
                         app_settings_mdl.Settings.from_serializable_obj(
                             self.app_settings.to_serializable_obj())
-                except Exception as e:
-                    # The settings module might have changed
+                except Exception:
+                    # The settings module changed: the app's defaults
+                    logger.warning("The app's settings don't fit its reloaded "
+                                   'code: using its defaults',
+                                   exc_info=True)
                     self.app_settings = None
         try:
             app_config_mdl = importlib.import_module(
@@ -451,8 +438,10 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                 importlib.reload(app_config_mdl)
             conf_window = app_config_mdl.Config
         except ModuleNotFoundError as e:
+            # No config module: the basic window. Any other module missing
+            # is a problem in the app, but the basic window still works
             if str(e).find('config') == -1:
-                self.error_signal.emit(exceptions.MedusaException(e))
+                errors.report(e, doing="opening the app's settings")
             conf_window = resources.BasicConfigWindow
         if self.app_settings is None or not same_sett_type:
             self.app_settings = app_settings_mdl.Settings()
@@ -464,7 +453,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         self.app_config_window.close_signal.connect(
             self.on_config_window_close_event)
 
-    @exceptions.error_handler(scope='general')
     def on_config_window_close_event(self, settings):
         """ This method is called when config window is closed. See
         on_new_settings_button_clicked function
@@ -472,12 +460,10 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         if settings is not None:
             self.app_settings = settings
 
-    @exceptions.error_handler(scope='general')
     def installation_finished(self):
         # Update apps panel
         self.update_apps_panel()
 
-    @exceptions.error_handler(scope='general')
     def install_app(self, checked=None):
         # Get app file
         filt = "MEDUSA app (*.app)"
@@ -502,7 +488,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                     app_file, progress_dialog),
                 self.on_app_installed, parent=self)
 
-    @exceptions.error_handler(scope='general')
     def on_app_installed(self, result, error):
         if error is None:
             return
@@ -524,13 +509,11 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         login_dialog = login.LoginDialog(
             accounts_manager, theme_colors=self.theme_colors,
             email=accounts_manager.current_session.user_info['email'])
-        login_dialog.error_signal.connect(self.handle_exception)
         login_dialog.exec()
         if login_dialog.success and not accounts_manager.signed_in_offline:
             self.medusa_interface.log(
                 'Signed in again. You can install the app now.')
 
-    @exceptions.error_handler(scope='general')
     def about_app(self, app_key):
         # dialogs.info_dialog(
         #     '%s' % json.dumps(self.apps_manager.apps_dict[app_key], indent=4),
@@ -543,17 +526,14 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             alias=curr_session.user_info['alias'])
         dialog.exec()
 
-    @exceptions.error_handler(scope='general')
     def get_icon_path(self, app_key):
         return '%s/%s/icon.png' % (self.apps_folder, app_key)
 
-    @exceptions.error_handler(scope='general')
     def documentation_app(self, app_key):
         # No request first: the market redirects anonymous requests to its
         # login page (200), so a check couldn't tell a missing app anyway
         webbrowser.open(f"https://medusabci.com/market/{app_key}/")
 
-    @exceptions.error_handler(scope='general')
     def update_app(self, app_key):
         if self.apps_manager.apps_dict[app_key]['update']:
             app_info = self.apps_manager.apps_dict[app_key]
@@ -570,10 +550,9 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                 webbrowser.open('https://www.medusabci.com/market/%s' % app_key)
         else:
             app_name = self.apps_manager.apps_dict[app_key]['name']
-            dialogs.warning_dialog('No available updates for %s' % app_name,
-                                   'Update', self.theme_colors)
+            dialogs.info_dialog('%s is up to date.' % app_name, 'Update',
+                                self.theme_colors)
 
-    @exceptions.error_handler(scope='general')
     def package_app(self, app_key):
         # Select files to exclude
         app_path = os.path.join(self.apps_folder, app_key)
@@ -605,14 +584,18 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         self.progress_dialog.done.connect(self.installation_finished)
         self.progress_dialog.show()
 
-        # Package function
-        th = threading.Thread(
-            target=self.apps_manager.package_app,
-            args=(app_key, included_files, output_path, logger,
-                  self.progress_dialog))
-        th.start()
+        # Package, in the background: an error comes back to this thread
+        progress_dialog = self.progress_dialog
+        background.run(
+            lambda: self.apps_manager.package_app(
+                app_key, included_files, output_path, logger,
+                progress_dialog),
+            self.on_app_packaged, parent=self)
 
-    @exceptions.error_handler(scope='general')
+    def on_app_packaged(self, result, error):
+        if error is not None:
+            errors.report(error, doing='packaging the app')
+
     def uninstall_app(self, app_key):
         # Confirm dialog
         if not dialogs.confirmation_dialog(
@@ -624,15 +607,14 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         try:
             self.apps_manager.uninstall_app(app_key)
         except PermissionError as e:
-            dialogs.error_dialog(
-                message='MEDUSA does not have permission to perform '
-                        'this operation. Try to run as administrator',
-                title='Permission error!',
-                theme_colors=self.theme_colors)
+            # On Windows: a file of the app is open in another program
+            errors.report(errors.PlatformError(
+                "Couldn't remove all the app's files: another program is "
+                "using them (a folder or an editor open on them). Close it "
+                "and uninstall the app again.", details=str(e)))
         # Update apps panel
         self.update_apps_panel()
 
-    @exceptions.error_handler(scope='general')
     def load_session(self, checked=None):
         # Get app file
         filt = "Session plan (*.session)"
@@ -651,7 +633,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                     "session and save it again.")
             self.toolButton_session_play.setDisabled(False)
 
-    @exceptions.error_handler(scope='app')
     def play_session(self, checked=None):
         if self.fake_user is None:
             self.fake_user = FakeUser(
@@ -670,14 +651,12 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             self.app_stop()
             self.fake_user.stop = True
 
-    @exceptions.error_handler(scope='app')
     def stop_session(self):
         self.fake_user.stop = True
         # todo: this blocks the main thread. Is there a better way?
         self.fake_user.wait()
         self.fake_user = None
 
-    @exceptions.error_handler(scope='app')
     def on_play_session_app_power(self, run):
         # Update rec info
         self.rec_info['rec_id'] = run['rec_id']
@@ -688,10 +667,9 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         current_app_key = self.apps_panel_grid_widget.get_selected_app()
         # Check app
         if current_app_key is None:
-            ex = ValueError('The app %s is not installed. Check the '
-                            'configuration of the session!' % run['app_id'])
-            raise exceptions.MedusaException(
-                ex, importance='critical', scope='app')
+            raise errors.PlatformError(
+                "The session plan uses the app %s, which isn't installed. "
+                "Install it, or change the plan." % run['app_id'])
         app_settings_mdl = importlib.import_module(
             self.get_app_module(current_app_key, 'settings'))
         sett = run['settings']['settings']
@@ -701,14 +679,12 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         # App power
         self.app_power()
 
-    @exceptions.error_handler(scope='app')
     def on_play_session_finished(self, checked=None):
         self.toolButton_session_play.setIcon(
             gu.get_icon("fast_forward.svg",
                         custom_color=self.theme_colors['THEME_GREEN']))
         self.stop_session()
 
-    @exceptions.error_handler(scope='general')
     def config_session(self, checked=None):
         self.config_session_dialog = ConfigSessionDialog(
             apps_manager=self.apps_manager,
@@ -721,7 +697,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             self.on_session_config_dialog_rejected)
         self.config_session_dialog.exec_()
 
-    @exceptions.error_handler(scope='general')
     def create_session(self, checked=None):
         self.config_session_dialog = ConfigSessionDialog(
             apps_manager=self.apps_manager,
@@ -732,7 +707,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             self.on_session_config_dialog_rejected)
         self.config_session_dialog.exec_()
 
-    @exceptions.error_handler(scope='general')
     def on_session_config_dialog_accepted(self, checked=None):
         if self.fake_user is None:
             self.session_config = self.config_session_dialog.session_config
@@ -746,11 +720,9 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         else:
             self.config_session_dialog = None
 
-    @exceptions.error_handler(scope='general')
     def on_session_config_dialog_rejected(self, checked=None):
         self.config_session_dialog = None
 
-    @exceptions.error_handler(scope='general')
     def config_rec_info(self, checked=None):
         self.edit_rec_info_dialog = ConfigureRecInfoDialog(
             study_mode=self.study_mode,
@@ -763,7 +735,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             self.on_edit_rec_info_dialog_rejected)
         self.edit_rec_info_dialog.exec_()
 
-    @exceptions.error_handler(scope='general')
     def on_edit_rec_info_dialog_accepted(self, checked=None):
         self.rec_info = self.edit_rec_info_dialog.rec_info
         # Outside study mode, the chosen folder becomes the default one
@@ -772,11 +743,9 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             self.recordings_folder = path
             self.recordings_folder_changed.emit(path)
 
-    @exceptions.error_handler(scope='general')
     def on_edit_rec_info_dialog_rejected(self, checked=None):
         self.rec_info = None
 
-    @exceptions.error_handler(scope='general')
     def set_rec_info(self, rec_info):
         self.rec_info = rec_info
         available_session_files = glob.glob(
@@ -979,7 +948,6 @@ class AppsPanelGridWidget(QWidget):
         # Size policy
         # self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
 
-    @exceptions.error_handler(scope='general')
     def app_search(self, checked=None):
         curr_text = self.lineEdit_app_search.text()
         self.find_app(curr_text)
@@ -1058,15 +1026,12 @@ class AppsPanelGridWidget(QWidget):
             found_items[0].select()
 
     def clear(self):
-        try:
-            while self.grid.count() > 0:
-                item = self.grid.takeAt(0)
-                widget = item.widget()
-                if widget is not None:
-                    widget.deleteLater()
-                self.grid.removeItem(item)
-        except Exception as e:
-            self.handle_exception(e)
+        while self.grid.count() > 0:
+            item = self.grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+            self.grid.removeItem(item)
 
     def reset(self):
         self.clear()
@@ -1496,8 +1461,8 @@ class ConfigSessionDialog(dialogs.MedusaDialog):
         for i, run in enumerate(plan):
             if run['app_id'] is None:
                 dialogs.error_dialog(
-                    'Please, select an app in row %i' % (i + 1),
-                    'Error!', theme_colors=self.theme_colors)
+                    'Choose the app of run %i.' % (i + 1), 'Session plan',
+                    theme_colors=self.theme_colors, warning=True)
                 return False
         return True
 
@@ -1737,15 +1702,6 @@ class FakeUser(QThread):
         self.continue_to_next_run = False
         self.stop = False
 
-    def handle_exception(self, ex):
-        # Treat exception
-        if not isinstance(ex, exceptions.MedusaException):
-            ex = exceptions.MedusaException(
-                ex, importance='unknown', scope='app',
-                origin='studies_panel/studies_panel/handle_exception')
-        # # Notify exception to gui main
-        self.medusa_interface.error(ex)
-
     def run(self):
         try:
             for run in self.session_config['plan']:
@@ -1813,8 +1769,9 @@ class FakeUser(QThread):
 
             self.session_finished.emit()
 
-        except Exception as e:
-            self.handle_exception(e)
+        except Exception as error:  # noqa: BLE001
+            # The session can't go on, but the window must know it ended
+            errors.report(error, doing='running the session plan')
             self.session_finished.emit()
 
     def debug_session_state(self, step):

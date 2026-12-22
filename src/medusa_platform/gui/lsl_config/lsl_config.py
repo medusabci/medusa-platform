@@ -46,93 +46,84 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
         theme_colors: dict
             Dict with the theme colors
         """
-        try:
-            super().__init__()
-            self.setupUi(self)
-            self.resize(600, 400)
-            # Initialize the gui application
-            self.dir = os.path.dirname(__file__)
-            # TODO: Fix theme
-            self.theme = 'dark'
-            self.theme_colors = theme_colors
-            self.stl = gu.set_css_and_theme(self, self.theme_colors)
-            self.setWindowIcon(QtGui.QIcon(
-                paths.resource('gui/images/medusa_task_icon.png')))
-            self.setWindowTitle('Lab streaming layer (LSL) settings')
-            # Set up tables
-            self.tableWidget_available_streams.horizontalHeader().\
-                setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
-            self.tableWidget_available_streams.setSelectionBehavior(
-                QtWidgets.QAbstractItemView.SelectRows)
-            self.tableWidget_available_streams.setEditTriggers(
-                QtWidgets.QTableWidget.NoEditTriggers)
-            self.tableWidget_working_streams.horizontalHeader(). \
-                setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
-            self.tableWidget_working_streams.setSelectionBehavior(
-                QtWidgets.QAbstractItemView.SelectRows)
-            self.tableWidget_working_streams.setEditTriggers(
-                QtWidgets.QTableWidget.NoEditTriggers)
-            # ToolButtons
-            self.set_up_tool_buttons()
-            # First search
-            self.lsl_config = lsl_config
-            self.available_streams = []
-            self.init_listwidget_working_streams()
-            self.lsl_search(first_search=True)
-            self.lsl_config_file_path = lsl_config_file_path
-            self.settings_folder = settings_folder
-            # Connect the buttons
-            self.setModal(True)
-            self.show()
-        except Exception as e:
-            self.handle_exception(e)
+        super().__init__()
+        self.setupUi(self)
+        self.resize(600, 400)
+        # Initialize the gui application
+        self.dir = os.path.dirname(__file__)
+        # TODO: Fix theme
+        self.theme = 'dark'
+        self.theme_colors = theme_colors
+        self.stl = gu.set_css_and_theme(self, self.theme_colors)
+        self.setWindowIcon(QtGui.QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
+        self.setWindowTitle('Lab streaming layer (LSL) settings')
+        # Set up tables
+        self.tableWidget_available_streams.horizontalHeader().\
+            setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.tableWidget_available_streams.setSelectionBehavior(
+            QtWidgets.QAbstractItemView.SelectRows)
+        self.tableWidget_available_streams.setEditTriggers(
+            QtWidgets.QTableWidget.NoEditTriggers)
+        self.tableWidget_working_streams.horizontalHeader(). \
+            setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.tableWidget_working_streams.setSelectionBehavior(
+            QtWidgets.QAbstractItemView.SelectRows)
+        self.tableWidget_working_streams.setEditTriggers(
+            QtWidgets.QTableWidget.NoEditTriggers)
+        # ToolButtons
+        self.set_up_tool_buttons()
+        # First search
+        self.lsl_config = lsl_config
+        self.available_streams = []
+        self.init_listwidget_working_streams()
+        self.lsl_search(first_search=True)
+        self.lsl_config_file_path = lsl_config_file_path
+        self.settings_folder = settings_folder
+        # Connect the buttons
+        self.setModal(True)
+        self.show()
 
     def init_listwidget_working_streams(self):
-        try:
-            # Add items
-            updated_working_streams = []
-            for idx, lsl_stream_wrapper in enumerate(
-                    self.lsl_config['working_streams']):
-                # Check that the lsl stream is available
-                try:
-                    lsl_utils.get_lsl_streams(
-                        force_one_stream=True,
-                        name=lsl_stream_wrapper.lsl_name,
-                        type=lsl_stream_wrapper.lsl_type,
-                        uid=lsl_stream_wrapper.lsl_uid,
-                        source_id=lsl_stream_wrapper.lsl_source_id,
-                        channel_count=lsl_stream_wrapper.lsl_n_cha,
-                        nominal_srate=lsl_stream_wrapper.lsl_fs,
-                    )
-                except exceptions.LSLStreamNotFound as e:
-                    continue
-                # Add lsl_stream_info
-                self.insert_working_stream_in_table(lsl_stream_wrapper)
-                updated_working_streams.append(lsl_stream_wrapper)
-            self.lsl_config['working_streams'] = updated_working_streams
-        except Exception as e:
-            self.handle_exception(e)
+        # Add items
+        updated_working_streams = []
+        for idx, lsl_stream_wrapper in enumerate(
+                self.lsl_config['working_streams']):
+            # Check that the lsl stream is available
+            try:
+                lsl_utils.get_lsl_streams(
+                    force_one_stream=True,
+                    name=lsl_stream_wrapper.lsl_name,
+                    type=lsl_stream_wrapper.lsl_type,
+                    uid=lsl_stream_wrapper.lsl_uid,
+                    source_id=lsl_stream_wrapper.lsl_source_id,
+                    channel_count=lsl_stream_wrapper.lsl_n_cha,
+                    nominal_srate=lsl_stream_wrapper.lsl_fs,
+                )
+            except exceptions.LSLStreamNotFound as e:
+                continue
+            # Add lsl_stream_info
+            self.insert_working_stream_in_table(lsl_stream_wrapper)
+            updated_working_streams.append(lsl_stream_wrapper)
+        self.lsl_config['working_streams'] = updated_working_streams
 
     def set_up_tool_buttons(self):
-        try:
-            # Search button
-            icon = gu.get_icon("refresh.svg", theme_colors=self.theme_colors)
-            self.toolButton_search.setIcon(icon)
-            self.toolButton_search.clicked.connect(self.lsl_search)
-            # Add button
-            icon = gu.get_icon("add.svg", theme_colors=self.theme_colors)
-            self.toolButton_add.setIcon(icon)
-            self.toolButton_add.clicked.connect(self.add_lsl_stream)
-            # Edit button
-            icon = gu.get_icon("edit.svg", theme_colors=self.theme_colors)
-            self.toolButton_edit.setIcon(icon)
-            self.toolButton_edit.clicked.connect(self.edit_lsl_stream)
-            # Remove button
-            icon = gu.get_icon("remove.svg", theme_colors=self.theme_colors)
-            self.toolButton_remove.setIcon(icon)
-            self.toolButton_remove.clicked.connect(self.remove_lsl_stream)
-        except Exception as e:
-            self.handle_exception(e)
+        # Search button
+        icon = gu.get_icon("refresh.svg", theme_colors=self.theme_colors)
+        self.toolButton_search.setIcon(icon)
+        self.toolButton_search.clicked.connect(self.lsl_search)
+        # Add button
+        icon = gu.get_icon("add.svg", theme_colors=self.theme_colors)
+        self.toolButton_add.setIcon(icon)
+        self.toolButton_add.clicked.connect(self.add_lsl_stream)
+        # Edit button
+        icon = gu.get_icon("edit.svg", theme_colors=self.theme_colors)
+        self.toolButton_edit.setIcon(icon)
+        self.toolButton_edit.clicked.connect(self.edit_lsl_stream)
+        # Remove button
+        icon = gu.get_icon("remove.svg", theme_colors=self.theme_colors)
+        self.toolButton_remove.setIcon(icon)
+        self.toolButton_remove.clicked.connect(self.remove_lsl_stream)
 
     def lsl_search(self, first_search=False):
         """This function searches for available LSL streams.
@@ -160,102 +151,81 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
                         "inactive stream source, or firewall restrictions. "
                         "Please check your network settings and ensure the "
                         "stream source is active.")
-                    self.handle_exception(ex)
+                    # The other streams are still listed
+                    errors.report(ex)
         except exceptions.LSLStreamNotFound as e:
+            # Nothing to say when the dialog opens with no stream around
             if not first_search:
-                self.handle_exception(e)
-        except Exception as e:
-            self.handle_exception(e)
+                errors.report(e)
 
     def add_lsl_stream(self):
-        try:
-            sel_item_row = self.get_selected_available_stream()
-            if sel_item_row is None:
-                return
-            # Show dialog
-            self.edit_stream_dialog = EditStreamDialog(
-                self.available_streams[sel_item_row],
-                self.lsl_config['working_streams'],
-                self.settings_folder,
-                theme_colors=self.theme_colors)
-            self.edit_stream_dialog.accepted.connect(
-                self.on_add_stream_ok)
-            self.edit_stream_dialog.rejected.connect(
-                self.on_edit_stream_cancel)
-            self.edit_stream_dialog.exec_()
-        except Exception as e:
-            self.handle_exception(e)
+        sel_item_row = self.get_selected_available_stream()
+        if sel_item_row is None:
+            return
+        # Show dialog
+        self.edit_stream_dialog = EditStreamDialog(
+            self.available_streams[sel_item_row],
+            self.lsl_config['working_streams'],
+            self.settings_folder,
+            theme_colors=self.theme_colors)
+        self.edit_stream_dialog.accepted.connect(
+            self.on_add_stream_ok)
+        self.edit_stream_dialog.rejected.connect(
+            self.on_edit_stream_cancel)
+        self.edit_stream_dialog.exec_()
 
     def edit_lsl_stream(self):
-        try:
-            # Get stream item and index
-            sel_item_row = self.get_selected_working_stream()
-            if sel_item_row is None:
-                return
-            self.lsl_stream_editing_idx = sel_item_row
-            # Show dialog
-            self.edit_stream_dialog = EditStreamDialog(
-                self.lsl_config['working_streams'][self.lsl_stream_editing_idx],
-                self.lsl_config['working_streams'],
-                self.settings_folder,
-                editing=True,
-                theme_colors=self.theme_colors)
-            self.edit_stream_dialog.accepted.connect(
-                self.on_edit_stream_ok)
-            self.edit_stream_dialog.rejected.connect(
-                self.on_edit_stream_cancel)
-            self.edit_stream_dialog.exec_()
-        except Exception as e:
-            self.handle_exception(e)
+        # Get stream item and index
+        sel_item_row = self.get_selected_working_stream()
+        if sel_item_row is None:
+            return
+        self.lsl_stream_editing_idx = sel_item_row
+        # Show dialog
+        self.edit_stream_dialog = EditStreamDialog(
+            self.lsl_config['working_streams'][self.lsl_stream_editing_idx],
+            self.lsl_config['working_streams'],
+            self.settings_folder,
+            editing=True,
+            theme_colors=self.theme_colors)
+        self.edit_stream_dialog.accepted.connect(
+            self.on_edit_stream_ok)
+        self.edit_stream_dialog.rejected.connect(
+            self.on_edit_stream_cancel)
+        self.edit_stream_dialog.exec_()
 
     def remove_lsl_stream(self):
         """ This function takes the selected item from the list and places its
         name in the LSL stream name.
         """
-        try:
-            sel_item_row = self.get_selected_working_stream()
-            if sel_item_row is None:
-                return
-            # Remove stream
-            self.tableWidget_working_streams.removeRow(sel_item_row)
-            self.lsl_config['working_streams'].pop(sel_item_row)
-        except Exception as e:
-            self.handle_exception(e)
+        sel_item_row = self.get_selected_working_stream()
+        if sel_item_row is None:
+            return
+        # Remove stream
+        self.tableWidget_working_streams.removeRow(sel_item_row)
+        self.lsl_config['working_streams'].pop(sel_item_row)
 
     def get_working_streams(self):
-        try:
-            return self.available_streams
-        except Exception as e:
-            self.handle_exception(e)
+        return self.available_streams
 
     def on_add_stream_ok(self):
-        try:
-            lsl_stream_wrapper = self.edit_stream_dialog.get_lsl_stream_info()
-            self.insert_working_stream_in_table(lsl_stream_wrapper)
-            self.lsl_config['working_streams'].append(lsl_stream_wrapper)
-            self.edit_stream_dialog = None
-        except Exception as e:
-            self.handle_exception(e)
+        lsl_stream_wrapper = self.edit_stream_dialog.get_lsl_stream_info()
+        self.insert_working_stream_in_table(lsl_stream_wrapper)
+        self.lsl_config['working_streams'].append(lsl_stream_wrapper)
+        self.edit_stream_dialog = None
 
     def on_edit_stream_ok(self):
-        try:
-            lsl_stream_wrapper = self.edit_stream_dialog.get_lsl_stream_info()
-            self.tableWidget_working_streams.removeRow(
-                self.lsl_stream_editing_idx)
-            self.insert_working_stream_in_table(
-                lsl_stream_wrapper, self.lsl_stream_editing_idx)
-            self.lsl_config['working_streams'][self.lsl_stream_editing_idx] = \
-                lsl_stream_wrapper
-            self.lsl_stream_editing_idx = None
-            self.edit_stream_dialog = None
-        except Exception as e:
-            self.handle_exception(e)
+        lsl_stream_wrapper = self.edit_stream_dialog.get_lsl_stream_info()
+        self.tableWidget_working_streams.removeRow(
+            self.lsl_stream_editing_idx)
+        self.insert_working_stream_in_table(
+            lsl_stream_wrapper, self.lsl_stream_editing_idx)
+        self.lsl_config['working_streams'][self.lsl_stream_editing_idx] = \
+            lsl_stream_wrapper
+        self.lsl_stream_editing_idx = None
+        self.edit_stream_dialog = None
 
     def on_edit_stream_cancel(self):
-        try:
-            pass
-        except Exception as e:
-            self.handle_exception(e)
+        pass
 
     def get_selected_available_stream(self):
         sel_items = self.tableWidget_available_streams.selectedItems()
@@ -306,75 +276,63 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
     def accept(self):
         """ This function saves the LSL config
         """
-        try:
-            super().accept()
-            lsl_config = dict(self.lsl_config)
-            lsl_config['working_streams'] = \
-                [stream.to_serializable_obj() for stream in
-                 lsl_config['working_streams']]
-            config_store.save(self.lsl_config_file_path, lsl_config,
-                              constants.LSL_CONFIG_VERSION)
-        except Exception as e:
-            self.handle_exception(e)
+        super().accept()
+        lsl_config = dict(self.lsl_config)
+        lsl_config['working_streams'] = \
+            [stream.to_serializable_obj() for stream in
+             lsl_config['working_streams']]
+        config_store.save(self.lsl_config_file_path, lsl_config,
+                          constants.LSL_CONFIG_VERSION)
 
     def reject(self):
         """ This function cancels the configuration"""
-        try:
-            super().reject()
-        except Exception as e:
-            self.handle_exception(e)
-
-    def handle_exception(self, ex):
-        errors.report(ex, doing='configuring the LSL streams')
+        super().reject()
 
 
 class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
 
     def __init__(self, lsl_stream_info, working_lsl_streams,
                  settings_folder, editing=False, theme_colors=None):
-        try:
-            # Super call
-            super().__init__()
-            self.setupUi(self)
-            # Set style
-            self.theme_colors = gu.get_theme_colors('dark') if \
-                theme_colors is None else theme_colors
-            self.stl = gu.set_css_and_theme(self, self.theme_colors)
-            self.setWindowIcon(QtGui.QIcon(
-                paths.resource('gui/images/medusa_task_icon.png')))
-            self.setWindowTitle('Stream settings')
-            self.resize(600, 400)
-            # Params
-            self.settings_folder = settings_folder
-            self.editing = editing
-            self.cha_info = None
-            # Create a new lsl wrapper object to avoid reference passing
-            # problems with working_lsl_streams
-            self.lsl_stream_info = lsl_utils.LSLStreamWrapper(
-                lsl_stream_info.lsl_stream)
-            self.lsl_stream_info.set_inlet(
-                proc_clocksync=lsl_stream_info.lsl_proc_clocksync,
-                proc_dejitter=lsl_stream_info.lsl_proc_dejitter,
-                proc_monotonize=lsl_stream_info.lsl_proc_monotonize,
-                proc_threadsafe=lsl_stream_info.lsl_proc_threadsafe)
-            if self.lsl_stream_info.lsl_fs is None:
-                self.lsl_stream_info.lsl_fs = self.lsl_stream_info.fs
-            if self.editing:
-                self.lsl_stream_info.update_medusa_parameters_from_lslwrapper(
-                    lsl_stream_info)
-                self.cha_info = self.lsl_stream_info.cha_info
-            # Check errors
-            if self.lsl_stream_info.fs <= 0:
-                self.handle_exception(exceptions.IncorrectLSLConfig(
-                    f"The sample rate of the stream "
-                    f"'{self.lsl_stream_info.lsl_name}' "
-                    f"is not defined. This may affect processing and "
-                    f"timeouts that requires a fixed sampling rate."))
-            self.working_lsl_streams = working_lsl_streams
-            # Init widgets
-            self.init_widgets()
-        except Exception as e:
-            self.handle_exception(e)
+        # Super call
+        super().__init__()
+        self.setupUi(self)
+        # Set style
+        self.theme_colors = gu.get_theme_colors('dark') if \
+            theme_colors is None else theme_colors
+        self.stl = gu.set_css_and_theme(self, self.theme_colors)
+        self.setWindowIcon(QtGui.QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
+        self.setWindowTitle('Stream settings')
+        self.resize(600, 400)
+        # Params
+        self.settings_folder = settings_folder
+        self.editing = editing
+        self.cha_info = None
+        # Create a new lsl wrapper object to avoid reference passing
+        # problems with working_lsl_streams
+        self.lsl_stream_info = lsl_utils.LSLStreamWrapper(
+            lsl_stream_info.lsl_stream)
+        self.lsl_stream_info.set_inlet(
+            proc_clocksync=lsl_stream_info.lsl_proc_clocksync,
+            proc_dejitter=lsl_stream_info.lsl_proc_dejitter,
+            proc_monotonize=lsl_stream_info.lsl_proc_monotonize,
+            proc_threadsafe=lsl_stream_info.lsl_proc_threadsafe)
+        if self.lsl_stream_info.lsl_fs is None:
+            self.lsl_stream_info.lsl_fs = self.lsl_stream_info.fs
+        if self.editing:
+            self.lsl_stream_info.update_medusa_parameters_from_lslwrapper(
+                lsl_stream_info)
+            self.cha_info = self.lsl_stream_info.cha_info
+        # Check errors
+        if self.lsl_stream_info.fs <= 0:
+            errors.report(exceptions.IncorrectLSLConfig(
+                f"The sample rate of the stream "
+                f"'{self.lsl_stream_info.lsl_name}' "
+                f"is not defined. This may affect processing and "
+                f"timeouts that requires a fixed sampling rate."))
+        self.working_lsl_streams = working_lsl_streams
+        # Init widgets
+        self.init_widgets()
 
     def init_widgets(self):
         # Medusa uid edit line
@@ -452,17 +410,11 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
                 forced_selection='CustomBiosignalData')
 
     def on_medusa_stream_uid_changed(self):
-        try:
-            pass
-        except Exception as e:
-            self.handle_exception(e)
+        pass
 
     def on_medusa_stream_type_changed(self):
-        try:
-            self.update_channels_table()
-            pass
-        except Exception as e:
-            self.handle_exception(e)
+        self.update_channels_table()
+        pass
 
     def lsl_processing_flags_changed(self):
         clocksync = self.checkBox_lsl_clocksync.isChecked()
@@ -541,10 +493,9 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
             current_desc_field)
         # Check errors
         if not isinstance(dec_cha_info, list) or len(dec_cha_info) == 0:
-            dialogs.error_dialog(
-                message='Malformed channels field "%s"' % current_desc_field,
-                title='Error',
-                theme_colors=self.theme_colors)
+            errors.report(errors.PlatformError(
+                'The field "%s" doesn\'t list the channels of this stream. '
+                'Choose another field.' % current_desc_field))
             dec_cha_info = list()
             self.comboBox_channel_label_field.setVisible(False)
             self.label_channels_label_field.setVisible(False)
@@ -731,10 +682,7 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
         return cha_idx
 
     def get_lsl_stream_info(self):
-        try:
-            return self.lsl_stream_info
-        except Exception as e:
-            self.handle_exception(e)
+        return self.lsl_stream_info
 
     def accept(self):
         # Check the medusa uid, it has to be unique
@@ -742,10 +690,9 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
         if not self.editing:
             if not lsl_utils.check_if_medusa_uid_is_available(
                     self.working_lsl_streams, medusa_uid):
-                dialogs.error_dialog(
-                    'Duplicated MEDUSA LSL UID. This parameter must be unique, '
-                    'please change it.', 'Incorrect medusa_uid')
-                return
+                raise errors.PlatformError(
+                    'Another stream already uses the MEDUSA UID "%s". '
+                    'Choose a different one.' % medusa_uid)
         # Check processing flags
         if not self.lsl_stream_info.local_stream:
             if not self.lsl_stream_info.lsl_proc_clocksync:
@@ -777,7 +724,4 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
 
     def reject(self):
         super().reject()
-
-    def handle_exception(self, ex):
-        errors.report(ex, doing='configuring the LSL streams')
 

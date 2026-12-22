@@ -1,6 +1,6 @@
 # PYTHON MODULES
 import logging
-import sys, os, json, traceback
+import os, json
 from math import floor
 
 # EXTERNAL MODULES
@@ -11,7 +11,6 @@ from PySide6.QtGui import *
 
 # MEDUSA COMPONENTS
 from medusa import components
-from medusa.analysis.time_plot.time_plot import curr_dir
 from medusa.settings_schema import *
 
 from medusa_platform.acquisition import lsl_utils
@@ -41,20 +40,14 @@ class DropToolButton(QToolButton):
         self.setAcceptDrops(True)
 
     def dragEnterEvent(self, event):
-        try:
-            if event.mimeData().hasFormat('text/plain'):
-                event.accept()
-            else:
-                event.ignore()
-        except Exception as e:
-            raise e
+        if event.mimeData().hasFormat('text/plain'):
+            event.accept()
+        else:
+            event.ignore()
 
     def dropEvent(self, event):
-        try:
-            data = json.loads(event.mimeData().text())
-            self.delete_plot_frame.emit(data)
-        except Exception as e:
-            raise e
+        data = json.loads(event.mimeData().text())
+        self.delete_plot_frame.emit(data)
 
 
 class GridCell(QFrame):
@@ -73,38 +66,26 @@ class GridCell(QFrame):
         self.setAcceptDrops(True)
 
     def set_busy(self, busy, plot_frame_uid):
-        try:
-            self.busy = busy
-            if busy:
-                self.plot_frame_uid = plot_frame_uid
-            else:
-                self.plot_frame_uid = None
-        except Exception as e:
-            raise e
+        self.busy = busy
+        if busy:
+            self.plot_frame_uid = plot_frame_uid
+        else:
+            self.plot_frame_uid = None
 
     def mouseMoveEvent(self, event):
-        try:
-            pos = event.pos()
-        except Exception as e:
-            raise e
+        pos = event.pos()
 
     def dragEnterEvent(self, event):
-        try:
-            if event.mimeData().hasFormat('text/plain'):
-                event.accept()
-            else:
-                event.ignore()
-        except Exception as e:
-            raise e
+        if event.mimeData().hasFormat('text/plain'):
+            event.accept()
+        else:
+            event.ignore()
 
     def dropEvent(self, event):
-        try:
-            position = self.mapToParent(event.pos())
-            drag_data = json.loads(event.mimeData().text())
-            drag_data['drop_position'] = [position.x(), position.y()]
-            self.drop_signal.emit(drag_data)
-        except Exception as e:
-            raise e
+        position = self.mapToParent(event.pos())
+        drag_data = json.loads(event.mimeData().text())
+        drag_data['drop_position'] = [position.x(), position.y()]
+        self.drop_signal.emit(drag_data)
 
 
 class PlotFrame(QLabel):
@@ -129,93 +110,69 @@ class PlotFrame(QLabel):
         self.drag_start_position = None
 
     def mouseDoubleClickEvent(self, event):
-        try:
-            if event.button() == Qt.LeftButton:
-                data = {
-                    'orig_plot_frame_uid': self.uid,
-                }
-                self.double_click_signal.emit(data)
-        except Exception as e:
-            raise e
+        if event.button() == Qt.LeftButton:
+            data = {
+                'orig_plot_frame_uid': self.uid,
+            }
+            self.double_click_signal.emit(data)
 
     def mousePressEvent(self, event):
-        try:
-            if event.button() == Qt.LeftButton:
-                self.drag_start_position = event.pos()
-                self.drag_data = {
-                    'orig_plot_frame_uid': self.uid,
-                }
-        except Exception as e:
-            raise e
+        if event.button() == Qt.LeftButton:
+            self.drag_start_position = event.pos()
+            self.drag_data = {
+                'orig_plot_frame_uid': self.uid,
+            }
 
     def get_grid_cells(self, cells):
-        try:
-            grid_cells_uids = []
-            for item in cells:
-                if (self.coordinates[0] <= item.coordinates[0] <=
-                    self.coordinates[0] + self.span[0] - 1) and \
-                        (self.coordinates[1] <= item.coordinates[1] <=
-                         self.coordinates[1] + self.span[1] - 1):
-                    grid_cells_uids.append(item.uid)
-            return grid_cells_uids
-        except Exception as e:
-            raise e
+        grid_cells_uids = []
+        for item in cells:
+            if (self.coordinates[0] <= item.coordinates[0] <=
+                self.coordinates[0] + self.span[0] - 1) and \
+                    (self.coordinates[1] <= item.coordinates[1] <=
+                     self.coordinates[1] + self.span[1] - 1):
+                grid_cells_uids.append(item.uid)
+        return grid_cells_uids
 
     def mouseMoveEvent(self, event):
-        try:
-            # Drag event
-            if event.buttons() & Qt.LeftButton:
-                # Mime data
-                mimedata = QMimeData()
-                mimedata.setText(json.dumps(self.drag_data))
-                # Frame pixmap
-                pixmap = QPixmap(self.size())
-                bg_color = self.palette().color(self.backgroundRole())
-                bg_color.setAlpha(128)
-                pixmap.fill(bg_color)
-                # Drag
-                drag = QDrag(self)
-                drag.setMimeData(mimedata)
-                drag.setPixmap(pixmap)
-                drag.setHotSpot(event.pos())
-                drag.exec(Qt.MoveAction)
-        except Exception as e:
-            raise e
+        # Drag event
+        if event.buttons() & Qt.LeftButton:
+            # Mime data
+            mimedata = QMimeData()
+            mimedata.setText(json.dumps(self.drag_data))
+            # Frame pixmap
+            pixmap = QPixmap(self.size())
+            bg_color = self.palette().color(self.backgroundRole())
+            bg_color.setAlpha(128)
+            pixmap.fill(bg_color)
+            # Drag
+            drag = QDrag(self)
+            drag.setMimeData(mimedata)
+            drag.setPixmap(pixmap)
+            drag.setHotSpot(event.pos())
+            drag.exec(Qt.MoveAction)
 
     def dragEnterEvent(self, event):
-        try:
-            if event.mimeData().hasFormat('text/plain'):
-                event.accept()
-            else:
-                event.ignore()
-        except Exception as e:
-            raise e
+        if event.mimeData().hasFormat('text/plain'):
+            event.accept()
+        else:
+            event.ignore()
 
     def dropEvent(self, event):
-        try:
-            position = self.mapToParent(event.pos())
-            drag_data = json.loads(event.mimeData().text())
-            drag_data['dest_plot_frame_uid'] = self.uid
-            drag_data['drop_position'] = [position.x(), position.y()]
-            self.drop_signal.emit(drag_data)
-        except Exception as e:
-            raise e
+        position = self.mapToParent(event.pos())
+        drag_data = json.loads(event.mimeData().text())
+        drag_data['dest_plot_frame_uid'] = self.uid
+        drag_data['drop_position'] = [position.x(), position.y()]
+        self.drop_signal.emit(drag_data)
 
     def set_configured(self, background_color):
-        try:
-            self.configured = True
-            gu.modify_property(self, "background-color",
-                                      background_color)
-        except Exception as e:
-            raise e
+        self.configured = True
+        gu.modify_property(self, "background-color",
+                                  background_color)
 
     def set_non_configured(self, background_color):
-        try:
-            self.configured = False
-            gu.modify_property(self, "background-color",
-                                      background_color)
-        except Exception as e:
-            raise e
+        self.configured = False
+        gu.modify_property(self, "background-color",
+                                  background_color)
 
 
 class QSizeGripPlotFrame(QSizeGrip):
@@ -235,39 +192,30 @@ class QSizeGripPlotFrame(QSizeGrip):
         self.setProperty("class", "grip-plot-frame")
 
     def mousePressEvent(self, event):
-        try:
-            if event.buttons() & Qt.LeftButton:
-                position = self.mapToParent(event.pos())
-                data = {
-                    'uid': self.uid,
-                    'position': [position.x(), position.y()]
-                }
-                self.init_grip_signal.emit(data)
-        except Exception as e:
-            raise e
-
-    def mouseReleaseEvent(self, event):
-        try:
+        if event.buttons() & Qt.LeftButton:
             position = self.mapToParent(event.pos())
             data = {
                 'uid': self.uid,
                 'position': [position.x(), position.y()]
             }
-            self.release_grip_signal.emit(data)
-        except Exception as e:
-            raise e
+            self.init_grip_signal.emit(data)
+
+    def mouseReleaseEvent(self, event):
+        position = self.mapToParent(event.pos())
+        data = {
+            'uid': self.uid,
+            'position': [position.x(), position.y()]
+        }
+        self.release_grip_signal.emit(data)
 
     def mouseMoveEvent(self, event):
-        try:
-            if event.buttons() & Qt.LeftButton:
-                position = self.mapToParent(event.pos())
-                data = {
-                    'uid': self.uid,
-                    'position': [position.x(), position.y()]
-                }
-                self.move_grip_signal.emit(data)
-        except Exception as e:
-            raise e
+        if event.buttons() & Qt.LeftButton:
+            position = self.mapToParent(event.pos())
+            data = {
+                'uid': self.uid,
+                'position': [position.x(), position.y()]
+            }
+            self.move_grip_signal.emit(data)
 
 
 class QToolButtonConfigPlotFrame(QToolButton):
@@ -284,11 +232,8 @@ class QToolButtonConfigPlotFrame(QToolButton):
         self.setProperty("class", "plot-frame-config-button")
 
     def mousePressEvent(self, event):
-        try:
-            if event.button() == Qt.LeftButton:
-                pass
-        except Exception as e:
-            raise e
+        if event.button() == Qt.LeftButton:
+            pass
 
 
 class PlotsConfig(components.SerializableComponent):
@@ -340,239 +285,200 @@ class PlotsTabConfig(components.SerializableComponent):
         self.arrange_grid()
 
     def arrange_grid(self):
-        try:
-            # Clear grid
-            self.clear()
-            # Fill grid
-            grid_uid = 0
-            for i in range(self.n_rows):
-                for j in range(self.n_cols):
-                    self.create_grid_cell(grid_cell_uid=grid_uid,
-                                          coordinates=[i, j])
-                    grid_uid += 1
-        except Exception as e:
-            raise e
+        # Clear grid
+        self.clear()
+        # Fill grid
+        grid_uid = 0
+        for i in range(self.n_rows):
+            for j in range(self.n_cols):
+                self.create_grid_cell(grid_cell_uid=grid_uid,
+                                      coordinates=[i, j])
+                grid_uid += 1
 
     def create_grid_cell(self, grid_cell_uid, coordinates):
-        try:
-            item = GridCell(grid_cell_uid, coordinates)
-            self.grid_cells.append(item)
-            return item
-        except Exception as e:
-            raise e
+        item = GridCell(grid_cell_uid, coordinates)
+        self.grid_cells.append(item)
+        return item
 
     def create_plot_frame(self, plot_frame_uid, coordinates, span,
                           plot_info=None, signal_settings=None,
                           visualization_settings=None, lsl_stream_info=None):
-        try:
-            # Check uid
-            if self.check_uid(plot_frame_uid):
-                raise ValueError('The plot uid is already taken!')
-            # Create widgets f the plot frame
-            plot_frame = PlotFrame(plot_frame_uid,
-                                   coordinates, span)
-            plot_frame_grip = QSizeGripPlotFrame(plot_frame,
-                                                 plot_frame_uid,
-                                                 coordinates, span)
-            # Create layout
-            plot_frame_layout = QHBoxLayout(plot_frame)
-            plot_frame_layout.addWidget(plot_frame_grip,
-                                        Qt.AlignBottom | Qt.AlignRight)
-            # Append widgets to plot_frames
-            self.plot_frames.append({
-                'plot_frame_layout': plot_frame_layout,
-                'plot_frame_item': plot_frame,
-                'plot_frame_grip_item': plot_frame_grip,
-            })
-            # Plot settings
-            self.set_plot_settings(
-                uid=plot_frame_uid,
-                plot_info=plot_info,
-                signal_settings=signal_settings,
-                visualization_settings=visualization_settings,
-                lsl_stream_info=lsl_stream_info
-            )
-            return len(self.plot_frames) - 1
-        except Exception as e:
-            raise e
+        # Check uid
+        if self.check_uid(plot_frame_uid):
+            raise ValueError('The plot uid is already taken!')
+        # Create widgets f the plot frame
+        plot_frame = PlotFrame(plot_frame_uid,
+                               coordinates, span)
+        plot_frame_grip = QSizeGripPlotFrame(plot_frame,
+                                             plot_frame_uid,
+                                             coordinates, span)
+        # Create layout
+        plot_frame_layout = QHBoxLayout(plot_frame)
+        plot_frame_layout.addWidget(plot_frame_grip,
+                                    Qt.AlignBottom | Qt.AlignRight)
+        # Append widgets to plot_frames
+        self.plot_frames.append({
+            'plot_frame_layout': plot_frame_layout,
+            'plot_frame_item': plot_frame,
+            'plot_frame_grip_item': plot_frame_grip,
+        })
+        # Plot settings
+        self.set_plot_settings(
+            uid=plot_frame_uid,
+            plot_info=plot_info,
+            signal_settings=signal_settings,
+            visualization_settings=visualization_settings,
+            lsl_stream_info=lsl_stream_info
+        )
+        return len(self.plot_frames) - 1
 
     def check_uid(self, uid):
-        try:
-            for item in self.plot_frames:
-                if item['plot_frame_item'].uid == uid:
-                    return True
-            return False
-        except Exception as e:
-            raise e
+        for item in self.plot_frames:
+            if item['plot_frame_item'].uid == uid:
+                return True
+        return False
 
     def get_free_uid(self):
-        try:
-            current_uids = [plt['plot_frame_item'].uid
-                            for plt in self.plot_frames]
-            return max(current_uids) + 1
-        except Exception as e:
-            raise e
+        current_uids = [plt['plot_frame_item'].uid
+                        for plt in self.plot_frames]
+        return max(current_uids) + 1
 
     def set_plot_settings(self, uid, plot_info, signal_settings,
                           visualization_settings, lsl_stream_info):
-        try:
-            # Check errors
-            if plot_info is not None and not isinstance(plot_info, dict):
-                raise ValueError('Parameter plot_info must be None or dict')
-            plot_uid = None if plot_info is None else plot_info['uid']
-            self.plots_settings[uid] = {
-                'plot_uid': plot_uid,
-                'signal_settings': signal_settings,
-                'visualization_settings': visualization_settings,
-                'lsl_stream_info': lsl_stream_info,
-            }
-        except Exception as e:
-            raise e
+        # Check errors
+        if plot_info is not None and not isinstance(plot_info, dict):
+            raise ValueError('Parameter plot_info must be None or dict')
+        plot_uid = None if plot_info is None else plot_info['uid']
+        self.plots_settings[uid] = {
+            'plot_uid': plot_uid,
+            'signal_settings': signal_settings,
+            'visualization_settings': visualization_settings,
+            'lsl_stream_info': lsl_stream_info,
+        }
 
     def get_grid_cell_by_uid(self, grid_cell_uid):
-        try:
-            for index, item in enumerate(self.grid_cells):
-                if item.uid == grid_cell_uid:
-                    return index, item
-            return None, None
-        except Exception as e:
-            raise e
+        for index, item in enumerate(self.grid_cells):
+            if item.uid == grid_cell_uid:
+                return index, item
+        return None, None
 
     def get_plot_frame_by_uid(self, plot_frame_uid):
-        try:
-            for index, item in enumerate(self.plot_frames):
-                if item['plot_frame_item'].uid == plot_frame_uid:
-                    return index, item
-            return None, None
-        except Exception as e:
-            raise e
+        for index, item in enumerate(self.plot_frames):
+            if item['plot_frame_item'].uid == plot_frame_uid:
+                return index, item
+        return None, None
 
     def delete_plot_frame(self, index):
-        try:
-            item = self.plot_frames.pop(index)
-            self.plots_settings.pop(item['plot_frame_item'].uid)
-        except Exception as e:
-            raise e
+        item = self.plot_frames.pop(index)
+        self.plots_settings.pop(item['plot_frame_item'].uid)
 
     def are_all_plots_configured(self):
-        try:
-            check = []
-            for plot_frame in self.plot_frames:
-                check.append(plot_frame['plot_frame_item'].configured)
-            return all(check)
-        except Exception as e:
-            raise e
+        check = []
+        for plot_frame in self.plot_frames:
+            check.append(plot_frame['plot_frame_item'].configured)
+        return all(check)
 
     def to_serializable_obj(self):
-        try:
-            data = dict()
-            data['tab_name'] = self.tab_name
-            data['n_rows'] = self.n_rows
-            data['n_cols'] = self.n_cols
-            data['plots'] = list()
-            for item in self.plot_frames:
-                plot_frame_item = item['plot_frame_item']
-                data['plots'].append({
-                    'uid': plot_frame_item.uid,
-                    'coordinates': plot_frame_item.coordinates,
-                    'span': plot_frame_item.span,
-                    'configured': plot_frame_item.configured})
-            data['plots_settings'] = dict()
-            for plot_key, plot_settings in self.plots_settings.items():
-                data['plots_settings'][str(plot_key)] = dict()
-                for key, value in plot_settings.items():
-                    if key == 'lsl_stream_info':
-                        value = value.to_serializable_obj()
-                    if isinstance(value, SettingsTree):
-                        value = value.to_serializable_obj()
-                    data['plots_settings'][str(plot_key)][key] = value
-            return data
-        except Exception as e:
-            raise e
+        data = dict()
+        data['tab_name'] = self.tab_name
+        data['n_rows'] = self.n_rows
+        data['n_cols'] = self.n_cols
+        data['plots'] = list()
+        for item in self.plot_frames:
+            plot_frame_item = item['plot_frame_item']
+            data['plots'].append({
+                'uid': plot_frame_item.uid,
+                'coordinates': plot_frame_item.coordinates,
+                'span': plot_frame_item.span,
+                'configured': plot_frame_item.configured})
+        data['plots_settings'] = dict()
+        for plot_key, plot_settings in self.plots_settings.items():
+            data['plots_settings'][str(plot_key)] = dict()
+            for key, value in plot_settings.items():
+                if key == 'lsl_stream_info':
+                    value = value.to_serializable_obj()
+                if isinstance(value, SettingsTree):
+                    value = value.to_serializable_obj()
+                data['plots_settings'][str(plot_key)][key] = value
+        return data
 
     @classmethod
     def from_serializable_obj(cls, dict_data):
-        try:
-            tab_name = dict_data['tab_name']
-            n_rows = dict_data['n_rows']
-            n_cols = dict_data['n_cols']
-            lsl_config = dict_data['lsl_config']
-            theme_colors = dict_data['theme_colors']
-            config = cls(tab_name, n_rows, n_cols)
-            # Add plots
-            config.plots_settings = {int(k): v for k, v
-                                     in dict_data['plots_settings'].items()}
-            for item in dict_data['plots']:
-                uid = item['uid']
-                plot_info = real_time_plots.get_plot_info(
-                    config.plots_settings[uid]['plot_uid'])
-                signal_settings = \
-                    SettingsTree(config.plots_settings[uid]['signal_settings'])
-                visualization_settings = \
-                    SettingsTree(config.plots_settings[uid]['visualization_settings'])
-                lsl_stream_info = config.plots_settings[uid]['lsl_stream_info']
-                try:
-                    # Update lsl_stream (necessary for weak LSL search)
-                    if lsl_config['weak_search']:
-                        lsl_stream = lsl_utils.find_lsl_stream(
-                            lsl_streams=lsl_config['working_streams'],
-                            force_one_stream=True,
-                            medusa_uid=lsl_stream_info['medusa_uid'],
-                            name=lsl_stream_info['lsl_name'],
-                            type=lsl_stream_info['lsl_type'],
-                            source_id=lsl_stream_info['lsl_source_id'],
-                            channel_count=lsl_stream_info['lsl_n_cha'],
-                            nominal_srate=lsl_stream_info['fs'])
-                    else:
-                        lsl_stream = lsl_utils.find_lsl_stream(
-                            lsl_streams=lsl_config['working_streams'],
-                            force_one_stream=True,
-                            medusa_uid=lsl_stream_info['medusa_uid'],
-                            uid=lsl_stream_info['lsl_uid'],
-                            name=lsl_stream_info['lsl_name'],
-                            type=lsl_stream_info['lsl_type'],
-                            source_id=lsl_stream_info['lsl_source_id'],
-                            channel_count=lsl_stream_info['lsl_n_cha'],
-                            nominal_srate=lsl_stream_info['fs'])
-                    # New instance to avoid pulling data from the same stream
-                    # for several plots
-                    new_lsl_stream_info = lsl_utils.LSLStreamWrapper(
-                        lsl_stream.lsl_stream)
-                    new_lsl_stream_info.set_inlet(
-                        proc_clocksync=lsl_stream_info['lsl_proc_clocksync'],
-                        proc_dejitter=lsl_stream_info['lsl_proc_dejitter'],
-                        proc_monotonize=lsl_stream_info['lsl_proc_monotonize'],
-                        proc_threadsafe=lsl_stream_info['lsl_proc_threadsafe'])
-                    new_lsl_stream_info.update_medusa_parameters_from_lslwrapper(
-                        lsl_stream)
-                except exceptions.LSLStreamNotFound as e:
-                    new_lsl_stream_info = None
-                    item['configured'] = False
-                except exceptions.UnspecificLSLStreamInfo as e:
-                    new_lsl_stream_info = None
-                    item['configured'] = False
-                plot_idx = config.create_plot_frame(
-                    item['uid'],
-                    item['coordinates'],
-                    item['span'],
-                    plot_info=plot_info,
-                    signal_settings=signal_settings,
-                    visualization_settings=visualization_settings,
-                    lsl_stream_info=new_lsl_stream_info)
-                if item['configured']:
-                    config.plot_frames[plot_idx]['plot_frame_item'].\
-                        set_configured(theme_colors['THEME_GREEN'])
-            return config
-        except Exception as e:
-            raise e
+        tab_name = dict_data['tab_name']
+        n_rows = dict_data['n_rows']
+        n_cols = dict_data['n_cols']
+        lsl_config = dict_data['lsl_config']
+        theme_colors = dict_data['theme_colors']
+        config = cls(tab_name, n_rows, n_cols)
+        # Add plots
+        config.plots_settings = {int(k): v for k, v
+                                 in dict_data['plots_settings'].items()}
+        for item in dict_data['plots']:
+            uid = item['uid']
+            plot_info = real_time_plots.get_plot_info(
+                config.plots_settings[uid]['plot_uid'])
+            signal_settings = \
+                SettingsTree(config.plots_settings[uid]['signal_settings'])
+            visualization_settings = \
+                SettingsTree(config.plots_settings[uid]['visualization_settings'])
+            lsl_stream_info = config.plots_settings[uid]['lsl_stream_info']
+            try:
+                # Update lsl_stream (necessary for weak LSL search)
+                if lsl_config['weak_search']:
+                    lsl_stream = lsl_utils.find_lsl_stream(
+                        lsl_streams=lsl_config['working_streams'],
+                        force_one_stream=True,
+                        medusa_uid=lsl_stream_info['medusa_uid'],
+                        name=lsl_stream_info['lsl_name'],
+                        type=lsl_stream_info['lsl_type'],
+                        source_id=lsl_stream_info['lsl_source_id'],
+                        channel_count=lsl_stream_info['lsl_n_cha'],
+                        nominal_srate=lsl_stream_info['fs'])
+                else:
+                    lsl_stream = lsl_utils.find_lsl_stream(
+                        lsl_streams=lsl_config['working_streams'],
+                        force_one_stream=True,
+                        medusa_uid=lsl_stream_info['medusa_uid'],
+                        uid=lsl_stream_info['lsl_uid'],
+                        name=lsl_stream_info['lsl_name'],
+                        type=lsl_stream_info['lsl_type'],
+                        source_id=lsl_stream_info['lsl_source_id'],
+                        channel_count=lsl_stream_info['lsl_n_cha'],
+                        nominal_srate=lsl_stream_info['fs'])
+                # New instance to avoid pulling data from the same stream
+                # for several plots
+                new_lsl_stream_info = lsl_utils.LSLStreamWrapper(
+                    lsl_stream.lsl_stream)
+                new_lsl_stream_info.set_inlet(
+                    proc_clocksync=lsl_stream_info['lsl_proc_clocksync'],
+                    proc_dejitter=lsl_stream_info['lsl_proc_dejitter'],
+                    proc_monotonize=lsl_stream_info['lsl_proc_monotonize'],
+                    proc_threadsafe=lsl_stream_info['lsl_proc_threadsafe'])
+                new_lsl_stream_info.update_medusa_parameters_from_lslwrapper(
+                    lsl_stream)
+            except exceptions.LSLStreamNotFound as e:
+                new_lsl_stream_info = None
+                item['configured'] = False
+            except exceptions.UnspecificLSLStreamInfo as e:
+                new_lsl_stream_info = None
+                item['configured'] = False
+            plot_idx = config.create_plot_frame(
+                item['uid'],
+                item['coordinates'],
+                item['span'],
+                plot_info=plot_info,
+                signal_settings=signal_settings,
+                visualization_settings=visualization_settings,
+                lsl_stream_info=new_lsl_stream_info)
+            if item['configured']:
+                config.plot_frames[plot_idx]['plot_frame_item'].\
+                    set_configured(theme_colors['THEME_GREEN'])
+        return config
 
     def clear(self):
-        try:
-            self.grid_cells = list()
-            self.plot_frames = list()
-            self.plots_settings = dict()
-        except Exception as e:
-            raise e
+        self.grid_cells = list()
+        self.plot_frames = list()
+        self.plots_settings = dict()
 
 
 class ConfigPlotFrameDialog(QDialog, ui_plot_config_dialog):
@@ -580,105 +486,96 @@ class ConfigPlotFrameDialog(QDialog, ui_plot_config_dialog):
     def __init__(self, uid, signal_settings, visualization_settings,
                  lsl_streams, plots_info, selected_lsl_stream=None,
                  selected_plot_info=None, theme_colors=None):
-        try:
-            super().__init__()
-            self.setupUi(self)
+        super().__init__()
+        self.setupUi(self)
 
-            self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
-            self.setSizeGripEnabled(True)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
+        self.setSizeGripEnabled(True)
 
-            # Set style
-            self.dir = os.path.dirname(__file__)
-            self.theme_colors = gu.get_theme_colors('dark') if \
-                theme_colors is None else theme_colors
-            self.stl = gu.set_css_and_theme(self, self.theme_colors)
-            self.setWindowIcon(QIcon(
-                paths.resource('gui/images/medusa_task_icon.png')))
-            self.setWindowTitle('Plot configuration')
-            # Connect signals
-            self.comboBox_plot_type.currentIndexChanged.connect(
-                self.on_combobox_plot_type_changed)
-            self.comboBox_lsl_streams.currentIndexChanged.connect(
-                self.on_combobox_lsl_stream_changed)
-            self.pushButton_reset.clicked.connect(self.reset)
-            # Check errors
-            if selected_lsl_stream is not None and \
-                    not isinstance(selected_lsl_stream,
-                                   lsl_utils.LSLStreamWrapper):
-                raise ValueError('Parameter selected_lsl_stream '
-                                 'must be None or lsl_utils.LSLStreamWrapper')
-            if selected_plot_info is not None and \
-                    not isinstance(selected_plot_info, dict):
-                raise ValueError('Parameter selected_plot '
-                                 'must be None or dict')
-            if selected_lsl_stream is not None:
-                if lsl_utils.check_if_medusa_uid_is_available(
-                        lsl_streams, selected_lsl_stream.medusa_uid):
-                    # Perhaps the name of the stream has been changed and is no
-                    # longer available
-                    selected_lsl_stream = None
-            # Init variables
-            self.uid = uid
-            self.working_lsl_streams = lsl_streams
-            self.plots_info = plots_info
-            self.signal_settings = signal_settings
-            self.visualization_settings = visualization_settings
-            self.selected_lsl_stream_info = None
-            self.selected_plot_info = None
-            # Set combo boxes
-            self.set_lsl_streams(selected_lsl_stream)
-            self.set_plot_types(selected_plot_info)
-            if selected_plot_info is not None:
-                if selected_lsl_stream is None:
-                    stream = self.working_lsl_streams[
-                        self.comboBox_lsl_streams.currentIndex()]
-                    signal_settings, visualization_settings = (
-                        self.selected_plot_info['class'].\
-                        update_lsl_stream_related_settings_common(
-                            signal_settings, visualization_settings, stream))
-                self.set_settings_in_tree_view(signal_settings,
-                                               visualization_settings)
-        except Exception as e:
-            self.exception_handler(e)
+        # Set style
+        self.dir = os.path.dirname(__file__)
+        self.theme_colors = gu.get_theme_colors('dark') if \
+            theme_colors is None else theme_colors
+        self.stl = gu.set_css_and_theme(self, self.theme_colors)
+        self.setWindowIcon(QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
+        self.setWindowTitle('Plot configuration')
+        # Connect signals
+        self.comboBox_plot_type.currentIndexChanged.connect(
+            self.on_combobox_plot_type_changed)
+        self.comboBox_lsl_streams.currentIndexChanged.connect(
+            self.on_combobox_lsl_stream_changed)
+        self.pushButton_reset.clicked.connect(self.reset)
+        # Check errors
+        if selected_lsl_stream is not None and \
+                not isinstance(selected_lsl_stream,
+                               lsl_utils.LSLStreamWrapper):
+            raise ValueError('Parameter selected_lsl_stream '
+                             'must be None or lsl_utils.LSLStreamWrapper')
+        if selected_plot_info is not None and \
+                not isinstance(selected_plot_info, dict):
+            raise ValueError('Parameter selected_plot '
+                             'must be None or dict')
+        if selected_lsl_stream is not None:
+            if lsl_utils.check_if_medusa_uid_is_available(
+                    lsl_streams, selected_lsl_stream.medusa_uid):
+                # Perhaps the name of the stream has been changed and is no
+                # longer available
+                selected_lsl_stream = None
+        # Init variables
+        self.uid = uid
+        self.working_lsl_streams = lsl_streams
+        self.plots_info = plots_info
+        self.signal_settings = signal_settings
+        self.visualization_settings = visualization_settings
+        self.selected_lsl_stream_info = None
+        self.selected_plot_info = None
+        # Set combo boxes
+        self.set_lsl_streams(selected_lsl_stream)
+        self.set_plot_types(selected_plot_info)
+        if selected_plot_info is not None:
+            if selected_lsl_stream is None:
+                stream = self.working_lsl_streams[
+                    self.comboBox_lsl_streams.currentIndex()]
+                signal_settings, visualization_settings = (
+                    self.selected_plot_info['class'].\
+                    update_lsl_stream_related_settings_common(
+                        signal_settings, visualization_settings, stream))
+            self.set_settings_in_tree_view(signal_settings,
+                                           visualization_settings)
 
     def set_lsl_streams(self, current_lsl_stream=None):
-        try:
-            self.comboBox_lsl_streams.clear()
-            lsl_streams_uids = [s.medusa_uid for s in self.working_lsl_streams]
-            for lsl_stream_info in self.working_lsl_streams:
-                stream_descr = lsl_stream_info.get_easy_description()
-                self.comboBox_lsl_streams.addItem(stream_descr)
-                # Select lsl_stream
-                if current_lsl_stream is not None:
-                    current_stream_uid = current_lsl_stream.medusa_uid
-                    if current_stream_uid in lsl_streams_uids:
-                        idx = lsl_streams_uids.index(current_stream_uid)
-                        self.comboBox_lsl_streams.setCurrentIndex(idx)
-                    else:
-                        self.comboBox_lsl_streams.setCurrentIndex(0)
+        self.comboBox_lsl_streams.clear()
+        lsl_streams_uids = [s.medusa_uid for s in self.working_lsl_streams]
+        for lsl_stream_info in self.working_lsl_streams:
+            stream_descr = lsl_stream_info.get_easy_description()
+            self.comboBox_lsl_streams.addItem(stream_descr)
+            # Select lsl_stream
+            if current_lsl_stream is not None:
+                current_stream_uid = current_lsl_stream.medusa_uid
+                if current_stream_uid in lsl_streams_uids:
+                    idx = lsl_streams_uids.index(current_stream_uid)
+                    self.comboBox_lsl_streams.setCurrentIndex(idx)
                 else:
                     self.comboBox_lsl_streams.setCurrentIndex(0)
-        except Exception as e:
-            self.exception_handler(e)
+            else:
+                self.comboBox_lsl_streams.setCurrentIndex(0)
 
     def set_plot_types(self, current_plot=None):
-        try:
-            self.comboBox_plot_type.clear()
-            plot_types = [v['uid'] for v in self.plots_info]
-            for plot_type in plot_types:
-                self.comboBox_plot_type.addItem(plot_type)
-            # Select plot type
-            if current_plot is not None:
-                current_plot_type = current_plot['uid']
-                if current_plot_type in plot_types:
-                    idx = plot_types.index(current_plot_type)
-                    self.comboBox_plot_type.setCurrentIndex(idx)
-                else:
-                    self.comboBox_plot_type.setCurrentIndex(0)
+        self.comboBox_plot_type.clear()
+        plot_types = [v['uid'] for v in self.plots_info]
+        for plot_type in plot_types:
+            self.comboBox_plot_type.addItem(plot_type)
+        # Select plot type
+        if current_plot is not None:
+            current_plot_type = current_plot['uid']
+            if current_plot_type in plot_types:
+                idx = plot_types.index(current_plot_type)
+                self.comboBox_plot_type.setCurrentIndex(idx)
             else:
                 self.comboBox_plot_type.setCurrentIndex(0)
-        except Exception as e:
-            self.exception_handler(e)
+        else:
+            self.comboBox_plot_type.setCurrentIndex(0)
 
     def on_combobox_lsl_stream_changed(self):
         lsl_stream_index = self.comboBox_lsl_streams.currentIndex()
@@ -704,96 +601,78 @@ class ConfigPlotFrameDialog(QDialog, ui_plot_config_dialog):
                                            updated_visualization_settings)
 
     def on_combobox_plot_type_changed(self):
-        try:
-            # Get selected plot type and lsl_stream
-            plot_index = self.comboBox_plot_type.currentIndex()
-            # Signal options
-            self.selected_plot_info = self.plots_info[plot_index]
-            plot_type = self.selected_plot_info['uid']
-            plot_class = self.selected_plot_info['class']
-            # Check signal and get signal and plot options
-            plot_class.check_signal(self.selected_lsl_stream_info)
-            # Get default settings of the new plot
-            stream = self.working_lsl_streams[self.comboBox_lsl_streams.currentIndex()]
-            signal_settings, visualization_settings = \
-                plot_class.get_default_settings()
-            plot_class.update_lsl_stream_related_settings_common(
-                signal_settings, visualization_settings, stream)
-            self.set_settings_in_tree_view(
-                signal_settings,
-                visualization_settings)
+        # Get selected plot type and lsl_stream
+        plot_index = self.comboBox_plot_type.currentIndex()
+        # Signal options
+        self.selected_plot_info = self.plots_info[plot_index]
+        plot_type = self.selected_plot_info['uid']
+        plot_class = self.selected_plot_info['class']
+        # Check signal and get signal and plot options
+        plot_class.check_signal(self.selected_lsl_stream_info)
+        # Get default settings of the new plot
+        stream = self.working_lsl_streams[self.comboBox_lsl_streams.currentIndex()]
+        signal_settings, visualization_settings = \
+            plot_class.get_default_settings()
+        plot_class.update_lsl_stream_related_settings_common(
+            signal_settings, visualization_settings, stream)
+        self.set_settings_in_tree_view(
+            signal_settings,
+            visualization_settings)
 
-        except Exception as e:
-            self.exception_handler(e)
 
     def set_settings_in_tree_view(self, signal_settings, visualization_settings):
-        try:
-            # Create tree widgets to display signal and visualization settings
-            signal_options_tree = SettingsTreeWidget(signal_settings)
-            signal_options_tree.tree_widget.header().setStyleSheet("color: black;")
-            visualization_options_tree = SettingsTreeWidget(visualization_settings)
-            visualization_options_tree.tree_widget.header().setStyleSheet("color: black;")
+        # Create tree widgets to display signal and visualization settings
+        signal_options_tree = SettingsTreeWidget(signal_settings)
+        signal_options_tree.tree_widget.header().setStyleSheet("color: black;")
+        visualization_options_tree = SettingsTreeWidget(visualization_settings)
+        visualization_options_tree.tree_widget.header().setStyleSheet("color: black;")
 
-            # Replace existing widgets with newly created trees
-            if self.signal_options_tree:
-                self.formLayout.replaceWidget(
-                    self.signal_options_tree,
-                    signal_options_tree.tree_widget)
-                self.signal_options_tree.setParent(None)
-                self.signal_options_tree.deleteLater()
+        # Replace existing widgets with newly created trees
+        if self.signal_options_tree:
+            self.formLayout.replaceWidget(
+                self.signal_options_tree,
+                signal_options_tree.tree_widget)
+            self.signal_options_tree.setParent(None)
+            self.signal_options_tree.deleteLater()
 
-            if self.visualization_options_tree:
-                self.formLayout.replaceWidget(
-                    self.visualization_options_tree,
-                    visualization_options_tree.tree_widget)
-                self.visualization_options_tree.setParent(None)
-                self.visualization_options_tree.deleteLater()
+        if self.visualization_options_tree:
+            self.formLayout.replaceWidget(
+                self.visualization_options_tree,
+                visualization_options_tree.tree_widget)
+            self.visualization_options_tree.setParent(None)
+            self.visualization_options_tree.deleteLater()
 
-            # Update variables
-            self.signal_options_tree = signal_options_tree.tree_widget
-            self.visualization_options_tree = visualization_options_tree.tree_widget
+        # Update variables
+        self.signal_options_tree = signal_options_tree.tree_widget
+        self.visualization_options_tree = visualization_options_tree.tree_widget
 
-        except Exception as e:
-            self.exception_handler(e)
 
     def reset(self):
-        try:
-            self.set_lsl_streams()
-            self.set_plot_types()
-        except Exception as e:
-            self.exception_handler(e)
+        self.set_lsl_streams()
+        self.set_plot_types()
 
     def accept(self):
-        try:
-            # Update plot instance settings
-            plot_class = self.selected_plot_info['class']
-            # Get default settings
-            signal_settings, visualization_settings = (
-                plot_class.get_default_settings())
-            # Update settings with stream data
-            stream = self.working_lsl_streams[
-                self.comboBox_lsl_streams.currentIndex()]
-            signal_settings, visualization_settings = (
-                plot_class.update_lsl_stream_related_settings_common(
-                    signal_settings, visualization_settings, stream))
-            self.signal_settings = (
-                signal_settings.update_tree_from_widget(
-                    self.signal_options_tree))
-            self.visualization_settings = (
-                visualization_settings.update_tree_from_widget(
-                    self.visualization_options_tree))
-            super().accept()
-        except Exception as e:
-            self.exception_handler(e)
+        # Update plot instance settings
+        plot_class = self.selected_plot_info['class']
+        # Get default settings
+        signal_settings, visualization_settings = (
+            plot_class.get_default_settings())
+        # Update settings with stream data
+        stream = self.working_lsl_streams[
+            self.comboBox_lsl_streams.currentIndex()]
+        signal_settings, visualization_settings = (
+            plot_class.update_lsl_stream_related_settings_common(
+                signal_settings, visualization_settings, stream))
+        self.signal_settings = (
+            signal_settings.update_tree_from_widget(
+                self.signal_options_tree))
+        self.visualization_settings = (
+            visualization_settings.update_tree_from_widget(
+                self.visualization_options_tree))
+        super().accept()
 
     def reject(self):
-        try:
-            super().reject()
-        except Exception as e:
-            self.exception_handler(e)
-
-    def exception_handler(self, ex):
-        errors.report(ex, doing='configuring the plots')
+        super().reject()
 
 
 class PlotsTabConfigWidget(QWidget):
@@ -869,335 +748,266 @@ class PlotsTabConfigWidget(QWidget):
         self.show()
 
     def on_grid_size_changed(self):
-        try:
-            self.tab_config.n_rows = self.spinbox_rows.value()
-            self.tab_config.n_cols = self.spinbox_cols.value()
-            self.reset_grid()
-        except Exception as e:
-            self.exception_handler(e)
+        self.tab_config.n_rows = self.spinbox_rows.value()
+        self.tab_config.n_cols = self.spinbox_cols.value()
+        self.reset_grid()
 
     def on_add_plot_clicked(self):
-        try:
-            # Find place for plot
-            if len(self.tab_config.plot_frames) > 0:
-                uid = self.tab_config.get_free_uid()
-            else:
-                uid = 0
-            span = self.default_plot_frame_span
-            coordinates = self.find_place_for_plot_frame(span)
-            # Add plot
-            if coordinates is not None:
-                # Create new plot frame
-                plot_frame_index = self.tab_config.create_plot_frame(
-                    uid, coordinates, span)
-                # Add plot to grid
-                self.add_plot_frame(plot_frame_index)
-        except Exception as e:
-            self.exception_handler(e)
+        # Find place for plot
+        if len(self.tab_config.plot_frames) > 0:
+            uid = self.tab_config.get_free_uid()
+        else:
+            uid = 0
+        span = self.default_plot_frame_span
+        coordinates = self.find_place_for_plot_frame(span)
+        # Add plot
+        if coordinates is not None:
+            # Create new plot frame
+            plot_frame_index = self.tab_config.create_plot_frame(
+                uid, coordinates, span)
+            # Add plot to grid
+            self.add_plot_frame(plot_frame_index)
 
     def on_delete_plot_drop(self, data):
-        try:
-            self.delete_plot_frame(data['orig_plot_frame_uid'])
-        except Exception as e:
-            self.exception_handler(e)
+        self.delete_plot_frame(data['orig_plot_frame_uid'])
 
     def set_tab_config(self):
-        try:
-            # Add grid
-            for item in self.tab_config.grid_cells:
-                self.add_grid_cell(item)
-            # Add plot frames
-            for plot_frame_index in range(len(self.tab_config.plot_frames)):
-                self.add_plot_frame(plot_frame_index)
-        except Exception as e:
-            self.exception_handler(e)
+        # Add grid
+        for item in self.tab_config.grid_cells:
+            self.add_grid_cell(item)
+        # Add plot frames
+        for plot_frame_index in range(len(self.tab_config.plot_frames)):
+            self.add_plot_frame(plot_frame_index)
 
     def reset_grid(self):
-        try:
-            # Clear all
-            self.clear()
-            # Reset grid cell objects in config
-            self.tab_config.arrange_grid()
-            # Add grid
-            for item in self.tab_config.grid_cells:
-                self.add_grid_cell(item)
-        except Exception as e:
-            self.exception_handler(e)
+        # Clear all
+        self.clear()
+        # Reset grid cell objects in config
+        self.tab_config.arrange_grid()
+        # Add grid
+        for item in self.tab_config.grid_cells:
+            self.add_grid_cell(item)
 
     def add_grid_cell(self, grid_cell):
-        try:
-            x = grid_cell.coordinates[0]
-            y = grid_cell.coordinates[1]
-            grid_cell.drop_signal.connect(self.drop_plot_frame)
-            self.grid.addWidget(grid_cell, x, y, 1, 1)
-        except Exception as e:
-            self.exception_handler(e)
+        x = grid_cell.coordinates[0]
+        y = grid_cell.coordinates[1]
+        grid_cell.drop_signal.connect(self.drop_plot_frame)
+        self.grid.addWidget(grid_cell, x, y, 1, 1)
 
     def add_plot_frame(self, plot_frame_index):
-        try:
-            # Get widgets
-            widgets = self.tab_config.plot_frames[plot_frame_index]
-            plot_frame = widgets['plot_frame_item']
-            plot_frame_grip = widgets['plot_frame_grip_item']
-            # Connect signals
-            plot_frame.drop_signal.connect(self.drop_plot_frame)
-            plot_frame.double_click_signal.connect(self.double_click_plot_frame)
-            plot_frame_grip.init_grip_signal.connect(
-                self.init_plot_frame_grip)
-            plot_frame_grip.release_grip_signal.connect(
-                self.release_plot_frame_grip)
-            plot_frame_grip.move_grip_signal.connect(
-                self.move_plot_frame_grip)
-            # Add plot frame to layout
-            self.grid.addWidget(plot_frame,
-                                plot_frame.coordinates[0],
-                                plot_frame.coordinates[1],
-                                plot_frame.span[0],
-                                plot_frame.span[1])
-            self.grid.addWidget(plot_frame_grip,
-                                plot_frame.coordinates[0],
-                                plot_frame.coordinates[1],
-                                plot_frame.span[0],
-                                plot_frame.span[1],
-                                Qt.AlignBottom | Qt.AlignRight)
-            # Update busy cells
-            plot_grid_cells = plot_frame.get_grid_cells(self.tab_config.grid_cells)
-            self.update_grid_cells_state(plot_grid_cells, True, plot_frame.uid)
-        except Exception as e:
-            self.exception_handler(e)
+        # Get widgets
+        widgets = self.tab_config.plot_frames[plot_frame_index]
+        plot_frame = widgets['plot_frame_item']
+        plot_frame_grip = widgets['plot_frame_grip_item']
+        # Connect signals
+        plot_frame.drop_signal.connect(self.drop_plot_frame)
+        plot_frame.double_click_signal.connect(self.double_click_plot_frame)
+        plot_frame_grip.init_grip_signal.connect(
+            self.init_plot_frame_grip)
+        plot_frame_grip.release_grip_signal.connect(
+            self.release_plot_frame_grip)
+        plot_frame_grip.move_grip_signal.connect(
+            self.move_plot_frame_grip)
+        # Add plot frame to layout
+        self.grid.addWidget(plot_frame,
+                            plot_frame.coordinates[0],
+                            plot_frame.coordinates[1],
+                            plot_frame.span[0],
+                            plot_frame.span[1])
+        self.grid.addWidget(plot_frame_grip,
+                            plot_frame.coordinates[0],
+                            plot_frame.coordinates[1],
+                            plot_frame.span[0],
+                            plot_frame.span[1],
+                            Qt.AlignBottom | Qt.AlignRight)
+        # Update busy cells
+        plot_grid_cells = plot_frame.get_grid_cells(self.tab_config.grid_cells)
+        self.update_grid_cells_state(plot_grid_cells, True, plot_frame.uid)
 
     def double_click_plot_frame(self, data):
-        try:
 
-            uid = data['orig_plot_frame_uid']
-            plot_settings = self.tab_config.plots_settings[uid]
-            curr_plot_info = real_time_plots.get_plot_info(
-                plot_settings['plot_uid'])
-            curr_signal_settings = \
-                plot_settings['signal_settings']
-            curr_visualization_settings = \
-                plot_settings['visualization_settings']
-            curr_lsl_stream_info = plot_settings['lsl_stream_info']
-            self.config_dialog = ConfigPlotFrameDialog(
-                uid, curr_signal_settings, curr_visualization_settings,
-                self.lsl_config['working_streams'], self.plots_info,
-                selected_lsl_stream=curr_lsl_stream_info,
-                selected_plot_info=curr_plot_info,
-                theme_colors=self.theme_colors)
-            self.config_dialog.accepted.connect(self.on_config_dialog_accept)
-            self.config_dialog.rejected.connect(self.on_config_dialog_reject)
-            self.config_dialog.exec()
+        uid = data['orig_plot_frame_uid']
+        plot_settings = self.tab_config.plots_settings[uid]
+        curr_plot_info = real_time_plots.get_plot_info(
+            plot_settings['plot_uid'])
+        curr_signal_settings = \
+            plot_settings['signal_settings']
+        curr_visualization_settings = \
+            plot_settings['visualization_settings']
+        curr_lsl_stream_info = plot_settings['lsl_stream_info']
+        self.config_dialog = ConfigPlotFrameDialog(
+            uid, curr_signal_settings, curr_visualization_settings,
+            self.lsl_config['working_streams'], self.plots_info,
+            selected_lsl_stream=curr_lsl_stream_info,
+            selected_plot_info=curr_plot_info,
+            theme_colors=self.theme_colors)
+        self.config_dialog.accepted.connect(self.on_config_dialog_accept)
+        self.config_dialog.rejected.connect(self.on_config_dialog_reject)
+        self.config_dialog.exec()
 
-        except Exception as e:
-            self.exception_handler(e)
 
     def on_config_dialog_accept(self):
-        try:
-            uid = self.config_dialog.uid
-            curr_plot_info = self.config_dialog.selected_plot_info
-            curr_signal_settings = \
-                self.config_dialog.signal_settings
-            curr_visualization_settings = \
-                self.config_dialog.visualization_settings
-            curr_lsl_stream_info = self.config_dialog.selected_lsl_stream_info
-            self.tab_config.set_plot_settings(
-                uid=uid,
-                plot_info=curr_plot_info,
-                signal_settings=curr_signal_settings,
-                visualization_settings=curr_visualization_settings,
-                lsl_stream_info=curr_lsl_stream_info
-            )
-            plot_frame_idx, plot_frame = self.tab_config.get_plot_frame_by_uid(uid)
-            plot_frame_item = plot_frame['plot_frame_item']
-            plot_frame_item.set_configured(self.theme_colors['THEME_GREEN'])
-            self.config_dialog = None
-        except Exception as e:
-            self.exception_handler(e)
+        uid = self.config_dialog.uid
+        curr_plot_info = self.config_dialog.selected_plot_info
+        curr_signal_settings = \
+            self.config_dialog.signal_settings
+        curr_visualization_settings = \
+            self.config_dialog.visualization_settings
+        curr_lsl_stream_info = self.config_dialog.selected_lsl_stream_info
+        self.tab_config.set_plot_settings(
+            uid=uid,
+            plot_info=curr_plot_info,
+            signal_settings=curr_signal_settings,
+            visualization_settings=curr_visualization_settings,
+            lsl_stream_info=curr_lsl_stream_info
+        )
+        plot_frame_idx, plot_frame = self.tab_config.get_plot_frame_by_uid(uid)
+        plot_frame_item = plot_frame['plot_frame_item']
+        plot_frame_item.set_configured(self.theme_colors['THEME_GREEN'])
+        self.config_dialog = None
 
     def on_config_dialog_reject(self):
-        try:
-            self.config_dialog = None
-        except Exception as e:
-            self.exception_handler(e)
+        self.config_dialog = None
 
     def delete_plot_frame(self, plot_frame_uid):
-        try:
-            index, item = self.tab_config.get_plot_frame_by_uid(plot_frame_uid)
-            plot_frame_item = item['plot_frame_item']
-            plot_frame_grip_item = item['plot_frame_grip_item']
-            plot_grid_cells = plot_frame_item.get_grid_cells(
-                self.tab_config.grid_cells)
-            self.update_grid_cells_state(plot_grid_cells, False)
-            plot_frame_item.deleteLater()
-            plot_frame_grip_item.deleteLater()
-            self.tab_config.delete_plot_frame(index)
-        except Exception as e:
-            self.exception_handler(e)
+        index, item = self.tab_config.get_plot_frame_by_uid(plot_frame_uid)
+        plot_frame_item = item['plot_frame_item']
+        plot_frame_grip_item = item['plot_frame_grip_item']
+        plot_grid_cells = plot_frame_item.get_grid_cells(
+            self.tab_config.grid_cells)
+        self.update_grid_cells_state(plot_grid_cells, False)
+        plot_frame_item.deleteLater()
+        plot_frame_grip_item.deleteLater()
+        self.tab_config.delete_plot_frame(index)
 
     def find_place_for_plot_frame(self, span):
-        try:
-            for item in self.tab_config.grid_cells:
-                coordinates, span = self.avoid_overflow_drop(item.coordinates, span)
-                check_cells_uids = self.get_grid_cells_from_coord_and_span(
-                    coordinates, span)
-                if check_cells_uids is None:
-                    continue
-                available, conflicts = self.check_if_cells_are_available(
-                    check_cells_uids)
-                if available:
-                    return coordinates
-            return None
-        except Exception as e:
-            self.exception_handler(e)
+        for item in self.tab_config.grid_cells:
+            coordinates, span = self.avoid_overflow_drop(item.coordinates, span)
+            check_cells_uids = self.get_grid_cells_from_coord_and_span(
+                coordinates, span)
+            if check_cells_uids is None:
+                continue
+            available, conflicts = self.check_if_cells_are_available(
+                check_cells_uids)
+            if available:
+                return coordinates
+        return None
 
     def get_grid_cells_from_coord_and_span(self, coordinates, span):
-        try:
-            grid_cells_uids = []
-            for item in self.tab_config.grid_cells:
-                if (coordinates[0] <= item.coordinates[0] <=
-                    coordinates[0] + span[0] - 1) and \
-                        (coordinates[1] <= item.coordinates[1] <=
-                         coordinates[1] + span[1] - 1) and \
-                        (coordinates[0] + span[0] <= self.tab_config.n_rows) and \
-                        (coordinates[1] + span[1] <= self.tab_config.n_cols):
-                    grid_cells_uids.append(item.uid)
-            return grid_cells_uids
-        except Exception as e:
-            self.exception_handler(e)
+        grid_cells_uids = []
+        for item in self.tab_config.grid_cells:
+            if (coordinates[0] <= item.coordinates[0] <=
+                coordinates[0] + span[0] - 1) and \
+                    (coordinates[1] <= item.coordinates[1] <=
+                     coordinates[1] + span[1] - 1) and \
+                    (coordinates[0] + span[0] <= self.tab_config.n_rows) and \
+                    (coordinates[1] + span[1] <= self.tab_config.n_cols):
+                grid_cells_uids.append(item.uid)
+        return grid_cells_uids
 
     def get_grid_coordinates_from_position(self, pos):
-        try:
-            rect = self.grid.geometry()
-            grid_width = rect.width()
-            grid_height = rect.height()
-            row = floor(pos[1] / grid_height * self.tab_config.n_rows)
-            col = floor(pos[0] / grid_width * self.tab_config.n_cols)
-            grid_coord = [row, col]
-            return grid_coord
-        except Exception as e:
-            self.exception_handler(e)
+        rect = self.grid.geometry()
+        grid_width = rect.width()
+        grid_height = rect.height()
+        row = floor(pos[1] / grid_height * self.tab_config.n_rows)
+        col = floor(pos[0] / grid_width * self.tab_config.n_cols)
+        grid_coord = [row, col]
+        return grid_coord
 
     def check_if_cells_are_available(self, grid_cells_uids):
-        try:
-            check_available = []
-            conflicts = []
-            for uid in grid_cells_uids:
-                index, item = self.tab_config.get_grid_cell_by_uid(uid)
-                check_val = not item.busy if item is not None else False
-                check_available.append(check_val)
-                if not check_val:
-                    conflicts.append(item.plot_frame_uid)
-            return all(check_available), list(set(conflicts))
-        except Exception as e:
-            self.exception_handler(e)
+        check_available = []
+        conflicts = []
+        for uid in grid_cells_uids:
+            index, item = self.tab_config.get_grid_cell_by_uid(uid)
+            check_val = not item.busy if item is not None else False
+            check_available.append(check_val)
+            if not check_val:
+                conflicts.append(item.plot_frame_uid)
+        return all(check_available), list(set(conflicts))
 
     def check_number_of_cells_available(self):
-        try:
-            n_available = 0
-            for item in self.tab_config.grid_cells:
-                if not item.busy:
-                    n_available += 1
-            return n_available
-        except Exception as e:
-            self.exception_handler(e)
+        n_available = 0
+        for item in self.tab_config.grid_cells:
+            if not item.busy:
+                n_available += 1
+        return n_available
 
     def update_grid_cells_state(self, grid_cells_uids, state,
                                 plot_frame_uid=None):
         """Updates the state of the grid cells"""
-        try:
-            for uid in grid_cells_uids:
-                index, item = self.tab_config.get_grid_cell_by_uid(uid)
-                self.tab_config.grid_cells[index].set_busy(state, plot_frame_uid)
-        except Exception as e:
-            self.exception_handler(e)
+        for uid in grid_cells_uids:
+            index, item = self.tab_config.get_grid_cell_by_uid(uid)
+            self.tab_config.grid_cells[index].set_busy(state, plot_frame_uid)
 
     def avoid_overflow_drop(self, coordinates, span):
-        try:
-            if coordinates[0] + span[0] > self.tab_config.n_rows:
-                coordinates[0] -= coordinates[0] + span[0] - self.tab_config.n_rows
-            if coordinates[1] + span[1] > self.tab_config.n_cols:
-                coordinates[1] -= coordinates[1] + span[1] - self.tab_config.n_cols
-            return coordinates, span
-        except Exception as e:
-            self.exception_handler(e)
+        if coordinates[0] + span[0] > self.tab_config.n_rows:
+            coordinates[0] -= coordinates[0] + span[0] - self.tab_config.n_rows
+        if coordinates[1] + span[1] > self.tab_config.n_cols:
+            coordinates[1] -= coordinates[1] + span[1] - self.tab_config.n_cols
+        return coordinates, span
 
     def avoid_overflow_grip(self, coordinates, span):
-        try:
-            # Fix rows
-            if coordinates[0] + span[0] > self.tab_config.n_rows:
-                span[0] = self.tab_config.n_rows - coordinates[0]
-            # Fix columns
-            if coordinates[1] + span[1] > self.tab_config.n_cols:
-                span[1] = self.tab_config.n_cols - coordinates[1]
-            # Fix span
-            if span[0] <= 0:
-                span[0] = 1
-            if span[1] <= 0:
-                span[1] = 1
-            return coordinates, span
-        except Exception as e:
-            self.exception_handler(e)
+        # Fix rows
+        if coordinates[0] + span[0] > self.tab_config.n_rows:
+            span[0] = self.tab_config.n_rows - coordinates[0]
+        # Fix columns
+        if coordinates[1] + span[1] > self.tab_config.n_cols:
+            span[1] = self.tab_config.n_cols - coordinates[1]
+        # Fix span
+        if span[0] <= 0:
+            span[0] = 1
+        if span[1] <= 0:
+            span[1] = 1
+        return coordinates, span
 
     def init_plot_frame_grip(self, data):
-        try:
-            pass
-        except Exception as e:
-            self.exception_handler(e)
+        pass
 
     def move_plot_frame_grip(self, data):
-        try:
-            pass
-        except Exception as e:
-            self.exception_handler(e)
+        pass
 
     def release_plot_frame_grip(self, data):
-        try:
-            # Get data
-            uid = data['uid']
-            position = data['position']
-            event_coord = self.get_grid_coordinates_from_position(position)
-            # Get new coordinates and span
-            index, item = self.tab_config.get_plot_frame_by_uid(uid)
-            item = item['plot_frame_item']
-            coordinates = item.coordinates
-            span = [event_coord[0] - coordinates[0] + 1,
-                        event_coord[1] - coordinates[1] + 1]
-            # Check that the resize is correct
-            coordinates, span = self.avoid_overflow_grip(coordinates, span)
-            check_cells_uids = self.get_grid_cells_from_coord_and_span(
-                coordinates, span)
-            if check_cells_uids is None:
+        # Get data
+        uid = data['uid']
+        position = data['position']
+        event_coord = self.get_grid_coordinates_from_position(position)
+        # Get new coordinates and span
+        index, item = self.tab_config.get_plot_frame_by_uid(uid)
+        item = item['plot_frame_item']
+        coordinates = item.coordinates
+        span = [event_coord[0] - coordinates[0] + 1,
+                    event_coord[1] - coordinates[1] + 1]
+        # Check that the resize is correct
+        coordinates, span = self.avoid_overflow_grip(coordinates, span)
+        check_cells_uids = self.get_grid_cells_from_coord_and_span(
+            coordinates, span)
+        if check_cells_uids is None:
+            return
+        available, conflicts = self.check_if_cells_are_available(
+            check_cells_uids)
+        if not available:
+            if not (len(conflicts) == 1 and conflicts[0] == uid):
                 return
-            available, conflicts = self.check_if_cells_are_available(
-                check_cells_uids)
-            if not available:
-                if not (len(conflicts) == 1 and conflicts[0] == uid):
-                    return
-            self.update_plot_position(uid, coordinates, span)
-        except Exception as e:
-            self.exception_handler(e)
+        self.update_plot_position(uid, coordinates, span)
 
     def drop_plot_frame(self, data):
-        try:
-            # Get event data
-            uid = data['orig_plot_frame_uid']
-            drop_position = data['drop_position']
-            coordinates = self.get_grid_coordinates_from_position(drop_position)
-            # Avoid overload
-            index, item = self.tab_config.get_plot_frame_by_uid(uid)
-            span = item['plot_frame_item'].span
-            coordinates, span = self.avoid_overflow_drop(coordinates, span)
-            # Check if the space is available
-            cells_uids = self.get_grid_cells_from_coord_and_span(
-                coordinates, span)
-            available, conflicts = self.check_if_cells_are_available(
-                cells_uids)
-            if not available:
-                if not (len(conflicts) == 1 and conflicts[0] == uid):
-                    return
-            self.update_plot_position(uid, coordinates, span)
-        except Exception as e:
-            self.exception_handler(e)
+        # Get event data
+        uid = data['orig_plot_frame_uid']
+        drop_position = data['drop_position']
+        coordinates = self.get_grid_coordinates_from_position(drop_position)
+        # Avoid overload
+        index, item = self.tab_config.get_plot_frame_by_uid(uid)
+        span = item['plot_frame_item'].span
+        coordinates, span = self.avoid_overflow_drop(coordinates, span)
+        # Check if the space is available
+        cells_uids = self.get_grid_cells_from_coord_and_span(
+            coordinates, span)
+        available, conflicts = self.check_if_cells_are_available(
+            cells_uids)
+        if not available:
+            if not (len(conflicts) == 1 and conflicts[0] == uid):
+                return
+        self.update_plot_position(uid, coordinates, span)
 
     def update_plot_position(self, uid, new_coordinates, new_span):
         # Get settings
@@ -1224,15 +1034,9 @@ class PlotsTabConfigWidget(QWidget):
             plot_frame_item.set_configured(self.theme_colors['THEME_GREEN'])
 
     def clear(self):
-        try:
-            while self.grid.count() > 0:
-                item = self.grid.takeAt(0)
-                item.widget().deleteLater()
-        except Exception as e:
-            self.exception_handler(e)
-
-    def exception_handler(self, ex):
-        errors.report(ex, doing='configuring the plots')
+        while self.grid.count() > 0:
+            item = self.grid.takeAt(0)
+            item.widget().deleteLater()
 
 class PlotsPanelConfigDialog(dialogs.MedusaDialog):
 
@@ -1255,9 +1059,6 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
         self.setWindowModality(Qt.ApplicationModal)
         # Show modally (blocks until closed)
         self.show()
-
-    def exception_handler(self, ex):
-        errors.report(ex, doing='configuring the plots')
 
     def create_layout(self):
         # Main layout
@@ -1351,7 +1152,9 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
                     tab_config['lsl_config'] = self.lsl_config
                     tab_config = PlotsTabConfig.from_serializable_obj(
                         tab_config)
-                except Exception as e:
+                except Exception:
+                    logger.warning('A tab of the saved plots could not be '
+                                   'loaded', exc_info=True)
                     dialogs.error_dialog(
                         "The plots configuration is corrupted. This "
                         "may have occurred due to an external modification "
@@ -1373,25 +1176,19 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
     def accept(self):
         """ This function saves the dashboard config
         """
-        try:
-            check = self.config.are_all_tabs_configured()
-            if not check:
-                raise errors.PlatformError(
-                    'Configure every plot before saving, or remove the '
-                    'empty ones.')
-            config_store.save(self.plots_config_file_path,
-                              {'tabs': self.get_config()},
-                              constants.PLOTS_CONFIG_VERSION)
-            super().accept()
-        except Exception as e:
-            self.exception_handler(e)
+        check = self.config.are_all_tabs_configured()
+        if not check:
+            raise errors.PlatformError(
+                'Configure every plot before saving, or remove the '
+                'empty ones.')
+        config_store.save(self.plots_config_file_path,
+                          {'tabs': self.get_config()},
+                          constants.PLOTS_CONFIG_VERSION)
+        super().accept()
 
     def reject(self):
         """ This function cancels the configuration"""
-        try:
-            super().reject()
-        except Exception as e:
-            self.exception_handler(e)
+        super().reject()
 
     def on_load_clicked(self):
         file_dialog = QFileDialog()
@@ -1406,10 +1203,9 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
                 tabs = config_store.read(
                     file_path, constants.PLOTS_CONFIG_VERSION)['tabs']
             except (ValueError, KeyError) as e:
-                self.exception_handler(ValueError(
-                    'This file is not a dashboard of this MEDUSA version: '
-                    '%s' % e))
-                return
+                raise errors.PlatformError(
+                    "This file isn't a dashboard of this MEDUSA version.",
+                    details=str(e)) from e
             self.clear_tab_widget()
             self.set_config(tabs)
 

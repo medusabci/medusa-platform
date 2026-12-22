@@ -134,7 +134,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.app_watch_timer.timeout.connect(self.watch_app)
         self.app_watch_timer.start(500)
 
-    @exceptions.error_handler(scope='general')
     def set_status(self, msg):
         """ Changes the status bar message.
 
@@ -144,7 +143,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.statusBar().showMessage(msg)
 
     # ================================ SET UP ================================ #
-    @exceptions.error_handler(scope='general')
     def build_layout(self):
         """This function builds the default layout"""
         # todo: configurable layout loaded from self.gui_config
@@ -188,7 +186,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             'recordings_folder': None,
         }
 
-    @exceptions.error_handler(scope='general')
     def load_gui_config(self):
         resets = []
         self.gui_config = config_store.load(
@@ -199,7 +196,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             # The log panel does not exist yet
             raise exceptions.IncorrectSettingsConfig(resets[0])
 
-    @exceptions.error_handler(scope='general')
     def save_gui_config(self):
         # Update values
         self.gui_config['window_geometry'] = \
@@ -213,12 +209,10 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.accounts_manager.config_file(constants.GUI_CONFIG_FILE),
             self.gui_config, constants.GUI_CONFIG_VERSION)
 
-    @exceptions.error_handler(scope='general')
     def set_theme(self):
         self.theme_colors = gu.get_theme_colors(self.gui_config['theme'])
         gu.set_css_and_theme(self, self.theme_colors)
 
-    @exceptions.error_handler(scope='general')
     def set_window_config(self):
         # Size, position, screen and maximized state. Qt never restores the
         # window outside the available screens
@@ -241,30 +235,34 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
              for r in self.gui_config['splitter_2_ratio']]
         )
 
-    @exceptions.error_handler(scope='general')
     def reset_panels(self):
+        """Builds the panels. A panel that fails is reported and left out:
+        the others, and Platform, go on."""
         # Log panel (set up first in case is used in other functions)
         self.set_up_log_panel()
-        # LSL config
-        self.set_up_lsl_config()
-        # Apps panel
+        for doing, set_up in (('loading the LSL streams',
+                               self.set_up_lsl_config),
+                              ('loading the apps', self.set_up_apps),
+                              ('loading the studies',
+                               self.set_up_studies_panel),
+                              ('loading the plots', self.set_up_plots_panel)):
+            try:
+                set_up()
+            except Exception as error:  # noqa: BLE001
+                errors.report(error, doing=doing)
+
+    def set_up_apps(self):
         self.apps_manager = app_manager.AppManager(
             self.accounts_manager, self.medusa_interface)
         self.set_up_apps_panel()
         background.run(self.apps_manager.latest_versions_request(),
                        self.on_app_versions, parent=self)
-        # Studies panel
-        self.set_up_studies_panel()
-        # Plots dashboard
-        self.set_up_plots_panel()
 
-    @exceptions.error_handler(scope='general')
     def on_platform_versions(self, platform_versions_info, error):
         self.updates_manager.platform_versions_info = platform_versions_info
         self.check_updates()
         self.warn_if_check_failed('Platform', error)
 
-    @exceptions.error_handler(scope='general')
     def on_app_versions(self, latest_versions, error):
         self.apps_manager.apply_latest_versions(latest_versions)
         self.apps_panel_widget.update_apps_panel()
@@ -296,14 +294,11 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # The kernel is updated only with Platform releases (uv.lock)
         return platform_update, platform_rejected
 
-    @exceptions.error_handler(scope='general')
     def set_up_medusa_interface_listener(self, interface_queue):
         self.medusa_interface_listener = self.MedusaInterfaceListener(
             interface_queue)
         self.medusa_interface_listener.msg_signal.connect(
             self.print_log)
-        self.medusa_interface_listener.exception_signal.connect(
-            self.handle_exception)
         self.medusa_interface_listener.report_signal.connect(
             self.show_error)
         self.medusa_interface_listener.app_state_changed_signal.connect(
@@ -312,7 +307,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.on_run_state_changed)
         self.medusa_interface_listener.start()
 
-    @exceptions.error_handler(scope='general')
     def set_up_studies_panel(self):
         # Add widget if study mode is on
         if self.gui_config['study_mode']:
@@ -355,7 +349,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                 self.box_studies_panel = None
         self.update_menu_action_study_mode()
 
-    @exceptions.error_handler(scope='general')
     def on_studies_panel_selection(self):
         """Updates the study info. This function is called when there is a
         selection on the studies panel."""
@@ -387,7 +380,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         }
         self.apps_panel_widget.set_rec_info(rec_info)
 
-    @exceptions.error_handler(scope='general')
     def set_up_log_panel(self):
         # Instantiate Log layout
         self.log_panel_widget = log_panel.LogPanelWidget(
@@ -410,7 +402,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def default_lsl_config():
         return {'weak_search': False, 'working_streams': []}
 
-    @exceptions.error_handler(scope='general')
     def set_up_lsl_config(self):
         # Load last config (if available)
         self.lsl_config = config_store.load(
@@ -434,7 +425,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                             'LSL stream UID %s. MEDUSA LSL UIDs must be '
                             'unique. Please reconfigure LSL.' %
                             lsl_stream.medusa_uid)
-                        self.handle_exception(ex, mode='dialog')
+                        errors.report(ex)
                         working_lsl_streams = list()
                         break
                     # Check sample rate
@@ -459,13 +450,14 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.lsl_config['working_streams'] = working_lsl_streams
         except Exception as e:
             # The file has the right version, but its streams are invalid
+            logger.warning('The saved LSL streams could not be loaded',
+                           exc_info=True)
             self.print_log('The saved LSL streams could not be loaded (%s). '
                            'Please, reconfigure LSL.' % e, style='error')
             self.lsl_config = self.default_lsl_config()
         # Update menu action
         self.update_menu_action_lsl_search_mode()
 
-    @exceptions.error_handler(scope='general')
     def set_up_apps_panel(self):
         self.apps_panel_widget = apps_panel.AppsPanelWidget(
             self.apps_manager,
@@ -480,8 +472,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.gui_config['dev_mode'],
             self.theme_colors)
         # Connect signals
-        self.apps_panel_widget.error_signal.connect(
-            self.handle_exception)
         self.apps_panel_widget.recordings_folder_changed.connect(
             self.on_recordings_folder_changed)
         # Clear layout
@@ -500,7 +490,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Saved with the rest of the GUI config when Platform closes
         self.gui_config['recordings_folder'] = folder
 
-    @exceptions.error_handler(scope='general')
     def set_up_plots_panel(self):
         # Create widget
         self.plots_panel_widget = plots_panel.PlotsPanelWidget(
@@ -530,7 +519,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         pass
 
     # =============================== MENU BAR =============================== #
-    @exceptions.error_handler(scope='general')
     def set_up_menu_bar_main(self):
         # Preferences
         # TODO: menuAction_view_integrated, menuAction_view_split
@@ -581,14 +569,12 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.set_theme()
         self.reset_panels()
 
-    @exceptions.error_handler(scope='general')
     def open_data_folder(self, checked=None):
         """Opens the account's data folder (recordings, studies, apps in
         development, exported settings) in the file explorer."""
         system.open_folder(gu.existing_folder(
             paths.data_dir(self.accounts_manager.account)))
 
-    @exceptions.error_handler(scope='general')
     def change_study_mode(self, checked=None):
         self.gui_config['study_mode'] = not self.gui_config['study_mode']
         # Insert studies box and update apps panel
@@ -597,14 +583,12 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         rec_info = self.apps_panel_widget.get_default_rec_info()
         self.apps_panel_widget.set_rec_info(rec_info)
 
-    @exceptions.error_handler(scope='general')
     def update_menu_action_study_mode(self):
         if self.gui_config['study_mode']:
             self.menuAction_study_mode.setText('Disable study mode')
         else:
             self.menuAction_study_mode.setText('Activate study mode')
 
-    @exceptions.error_handler(scope='general')
     def change_dev_mode(self, checked=None):
         self.gui_config['dev_mode'] = not self.gui_config['dev_mode']
         # Insert studies box and update apps panel
@@ -612,7 +596,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.apps_panel_widget.dev_mode = self.gui_config['dev_mode']
         self.update_menu_action_dev_mode()
 
-    @exceptions.error_handler(scope='general')
     def update_menu_action_dev_mode(self):
         if self.gui_config['dev_mode']:
             self.menuAction_dev_mode.setText('Disable developer mode')
@@ -620,7 +603,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.menuAction_dev_mode.setText('Activate developer mode')
 
     # =============================== TOOL BAR =============================== #
-    @exceptions.error_handler(scope='general')
     def reset_tool_bar_main(self):
         # Create QAction buttons
         lsl_config_icon = gu.get_icon("link.svg", self.theme_colors)
@@ -634,7 +616,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # self.toolButton_analyzer.setIcon(plots_icon)
         # self.toolButton_analyzer.setToolTip('MEDUSA Analyzer')
 
-    @exceptions.error_handler(scope='general')
     def set_up_tool_bar_main(self):
         # Create lsl config button
         self.toolButton_lsl_config = QToolButton(self.toolBar)
@@ -659,12 +640,10 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Set default
         self.reset_tool_bar_main()
 
-    @exceptions.error_handler(scope='general')
     def open_analyzer_window(self):
         raise NotImplementedError('This functionality is still under '
                                   'development!')
 
-    @exceptions.error_handler(scope='general')
     def open_account_window(self):
         self.open_user_profile_window()
 
@@ -673,7 +652,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.user_profile_window = user_profile.UserProfileDialog(
             user_session=self.accounts_manager.current_session,
             theme_colors=self.theme_colors)
-        self.user_profile_window.error_signal.connect(self.handle_exception)
         self.user_profile_window.logout_signal.connect(self.on_user_logout)
         self.user_profile_window.delete_signal.connect(self.on_user_delete)
         self.user_profile_window.exec()
@@ -695,17 +673,14 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                              title='Error', theme_colors=self.theme_colors)
 
     # ======================== LAB-STREAMING LAYER =========================== #
-    @exceptions.error_handler(scope='general')
     def open_lsl_doc(self, checked=None):
         return webbrowser.open(
             'https://labstreaminglayer.readthedocs.io/info/intro.html')
 
-    @exceptions.error_handler(scope='general')
     def open_lsl_repo(self, checked=None):
         return webbrowser.open(
             'https://github.com/sccn/labstreaminglayer/')
 
-    @exceptions.error_handler(scope='general')
     def open_lsl_config_window(self, checked=None):
         self.lsl_config_window = \
             lsl_config.LSLConfigDialog(
@@ -716,7 +691,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.lsl_config_window.accepted.connect(self.set_lsl_streams)
         self.lsl_config_window.rejected.connect(self.reset_lsl_streams)
 
-    @exceptions.error_handler(scope='general')
     def change_lsl_search_mode(self, checked=None):
         self.lsl_config['weak_search'] = not self.lsl_config['weak_search']
         # Update only the weak search field of the saved config
@@ -730,14 +704,12 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                           constants.LSL_CONFIG_VERSION)
         self.update_menu_action_lsl_search_mode()
 
-    @exceptions.error_handler(scope='general')
     def update_menu_action_lsl_search_mode(self):
         if self.lsl_config['weak_search']:
             self.menuAction_weak_search.setText('Disable weak search')
         else:
             self.menuAction_weak_search.setText('Activate weak search')
 
-    @exceptions.error_handler(scope='general')
     def set_lsl_streams(self):
         # Set working streamsicon.png
         self.lsl_config = self.lsl_config_window.lsl_config
@@ -751,49 +723,40 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.print_log('Connected to LSL stream: %s' %
                            lsl_stream_info.medusa_uid)
 
-    @exceptions.error_handler(scope='general')
     def reset_lsl_streams(self):
         pass
 
     # ========================= DEVELOPER TOOLS ============================== #
-    @exceptions.error_handler(scope='general')
     def open_dev_tutorial(self, checked=None):
         return webbrowser.open(
             'https://www.medusabci.com/solutions/get-started/#create-app')
 
-    @exceptions.error_handler(scope='general')
     def create_app_config_window(self, checked=None):
         self.create_app_window = \
             create_app.CreateAppDialog(self.apps_manager,
                                        theme_colors=self.theme_colors)
         self.create_app_window.accepted.connect(self.update_apps_panel)
 
-    @exceptions.error_handler(scope='general')
     def update_apps_panel(self):
         self.apps_panel_widget.update_apps_panel()
 
     # ========================= HELP ============================== #
-    @exceptions.error_handler(scope='general')
     def open_help_tutorials(self, checked=None):
         return webbrowser.open(
             'https://www.medusabci.com/solutions/get-started/')
 
-    @exceptions.error_handler(scope='general')
     def open_help_forum(self, checked=None):
         return webbrowser.open('https://discord.gg/G8dWPXtBsC')
 
-    @exceptions.error_handler(scope='general')
     def open_help_bugs(self, checked=None):
         return webbrowser.open(
             'https://github.com/medusabci/medusa-platform/issues/')
 
-    @exceptions.error_handler(scope='general')
     def open_log_folder(self, checked=None):
         """Opens the folder with platform.log, the file to send when asking
         for help (logs.py)."""
         system.open_folder(gu.existing_folder(paths.logs_dir()))
 
-    @exceptions.error_handler(scope='general')
     def open_help_updates(self, checked=None):
         check, exclude_prereleases = \
             self.updates_manager.show_check_for_updates_dialog()
@@ -808,7 +771,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                 versions_info, error, exclude_prereleases),
             parent=self)
 
-    @exceptions.error_handler(scope='general')
     def on_checked_for_updates(self, platform_versions_info, error,
                                exclude_prereleases):
         self.set_status('Ready')
@@ -829,14 +791,12 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             return webbrowser.open(
                 'https://www.medusabci.com/solutions/medusa-platform/')
 
-    @exceptions.error_handler(scope='general')
     def open_help_about(self, checked=None):
         dialog = AboutDialog(alias=self.accounts_manager.account)
         dialog.exec()
 
     # ====================== APPS PANEL FUNCTIONS ======================== #
 
-    @exceptions.error_handler(scope='general')
     def undock_apps_panel(self, checked=None):
         if not self.apps_panel_widget.undocked:
             # Get current dimensions
@@ -854,7 +814,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         else:
             self.apps_panel_window.close()
 
-    @exceptions.error_handler(scope='general')
     def dock_apps_panel(self, checked=None):
         # Update state
         self.apps_panel_widget.set_undocked(False)
@@ -871,7 +830,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         )
 
     # ======================= PLOTS PANEL FUNCTIONS ========================== #
-    @exceptions.error_handler(scope='general')
     def undock_plots_panel(self, checked=None):
         if not self.plots_panel_widget.undocked:
             # Get current dimensions
@@ -891,7 +849,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         else:
             self.plots_panel_window.close()
 
-    @exceptions.error_handler(scope='general')
     def dock_plots_panel(self, checked=None):
         # Update state
         self.plots_panel_widget.set_undocked(False)
@@ -910,7 +867,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         )
 
     # ======================== LOG PANEL FUNCTIONS =========================== #
-    @exceptions.error_handler(scope='general')
     def undock_log_panel(self, checked=None):
         if not self.log_panel_widget.undocked:
             # Get current dimensions
@@ -928,7 +884,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         else:
             self.log_panel_window.close()
 
-    @exceptions.error_handler(scope='general')
     def dock_log_panel(self, checked=None):
         # Update state
         self.log_panel_widget.set_undocked(False)
@@ -945,7 +900,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         )
 
     # ====================== STUDIES PANEL FUNCTIONS ========================= #
-    @exceptions.error_handler(scope='general')
     def undock_studies_panel(self, checked=None):
         if not self.studies_panel_widget.undocked:
             # Get current dimensions
@@ -963,7 +917,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         else:
             self.studies_panel_window.close()
 
-    @exceptions.error_handler(scope='general')
     def dock_studies_panel(self, checked=None):
         # Update state
         self.studies_panel_widget.set_undocked(False)
@@ -979,7 +932,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         )
 
     # ========================== OTHER FUNCTIONS ============================= #
-    @exceptions.error_handler(scope='general')
     def on_app_state_changed(self, app_state_value):
         """Called by MedusaInterfaceListener when it receives an
         app_state_changed message
@@ -987,9 +939,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         if app_state_value == constants.APP_STATE_OFF:
             # Check impossible transitions
             if app_state_value == constants.APP_STATE_POWERING_OFF:
-                ex = ValueError('Impossible state transition from '
-                                'APP_STATE_OFF to APP_STATE_POWERING_OFF!')
-                raise exceptions.MedusaException(ex)
+                raise ValueError('Impossible state transition from '
+                                 'APP_STATE_OFF to APP_STATE_POWERING_OFF!')
             self.app_state.value = app_state_value
             self.apps_panel_widget.reset_tool_bar_app_buttons()
             self.on_run_state_changed(constants.RUN_STATE_READY)
@@ -1005,9 +956,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             logger.debug('App state: APP_STATE_POWERING_OFF')
         elif app_state_value == constants.APP_STATE_ON:
             if app_state_value == constants.APP_STATE_POWERING_ON:
-                ex = ValueError('Impossible state transition from APP_STATE_ON '
-                                'to APP_STATE_POWERING_ON!')
-                raise exceptions.MedusaException(ex)
+                raise ValueError('Impossible state transition from '
+                                 'APP_STATE_ON to APP_STATE_POWERING_ON!')
             self.app_state.value = app_state_value
             self.set_status('Running')
             logger.debug('App state: APP_STATE_ON')
@@ -1015,7 +965,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             raise ValueError('Unknown app state: %s' %
                              str(self.app_state.value))
 
-    @exceptions.error_handler(scope='general')
     def on_run_state_changed(self, run_state_value):
         """Called by MedusaInterfaceListener when it receives a
         run_state_changed message
@@ -1039,7 +988,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             raise ValueError('Unknown app state: %s' %
                              str(self.app_state.value))
 
-    @exceptions.error_handler(scope='general')
     def print_log(self, msg, style=None, mode='append'):
         """A line in the log panel, also written to the log file."""
         logs.panel_line(msg, style, mode)
@@ -1058,8 +1006,13 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         """Shows the user an error that errors.report() reported, in this
         process or in an app's: a line in the log panel, and a dialog when
         errors.opens_dialog() says so. errors.send() already logged it."""
+        # What stopped is stopped here too: the app's process, the plots
         if error_report.stopped == errors.APP:
             self.app_failure_shown = True
+            self.apps_panel_widget.terminate_app_process(kill=True)
+            self.reset_apps_panel()
+        elif error_report.stopped == errors.PLOTS:
+            self.reset_plots_panel()
         # The same error again updates its line: "... (x57)"
         mode = 'replace' if error_report.key == self.last_error_key \
             else 'append'
@@ -1110,53 +1063,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.problems_in_run = set()
         self.run_was_in_progress = in_progress
 
-    def handle_exception(self, ex, mode='log'):
-        """The old route for errors: the error_handler decorator and the
-        apps send them here as MedusaExceptions. It passes them on to
-        errors.py, and stops what a critical one broke.
-
-        TODO P18 step 3: goes away with the decorator.
-        """
-        if not isinstance(ex, exceptions.MedusaException):
-            errors.report(ex)
-            return
-        critical = ex.importance == 'critical' and not ex.handled
-        stopped = {'app': errors.APP, 'plots': errors.PLOTS}.get(ex.scope) \
-            if critical else None
-        # The decorator caught it where it happened: in the GUI thread of
-        # this process, or in a worker thread or the app's process
-        gui_thread = ex.thread == 'MainThread' and \
-            ex.process == 'MainProcess'
-        error_report = errors.describe(ex.exception, stopped=stopped,
-                                       gui_thread=gui_thread)
-        if ex.msg is not None:
-            # A message written where the error was caught
-            error_report.message = '%s\n\n%s' % (ex.msg,
-                                                 error_report.message)
-        if not error_report.expected:
-            # The traceback as it was where the error was caught, maybe in
-            # another process
-            error_report.details = '%s\nCaught in %s (process %s, ' \
-                'thread %s)' % (ex.traceback, ex.origin, ex.process,
-                                ex.thread)
-        errors.send(error_report)
-        if not critical:
-            return
-        if ex.scope == 'app':
-            self.app_failure_shown = True
-            self.apps_panel_widget.terminate_app_process(kill=True)
-            self.reset_apps_panel()
-        elif ex.scope == 'plots':
-            self.reset_plots_panel()
-        elif ex.scope == 'log':
-            self.reset_log_panel()
-        elif ex.scope == 'studies':
-            self.reset_studies_panel()
-        elif ex.scope == 'general' or ex.scope is None:
-            self.apps_panel_widget.terminate_app_process(kill=True)
-            self.reset()
-
-    @exceptions.error_handler(scope='general')
     def reset_apps_panel(self):
         """Stop and reset of the current application.
         """
@@ -1167,7 +1073,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.on_app_state_changed(constants.APP_STATE_OFF)
         self.on_run_state_changed(constants.RUN_STATE_READY)
 
-    @exceptions.error_handler(scope='general')
     def reset_plots_panel(self):
         # Close current plots
         self.plot_state.value = constants.PLOT_STATE_OFF
@@ -1179,13 +1084,11 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.plots_panel_widget.reset_tool_bar_plot_buttons()
         self.plots_panel_widget.reset_plots_panel()
 
-    @exceptions.error_handler(scope='general')
     def reset_log_panel(self):
         if self.log_panel_widget.undocked:
             self.log_panel_window.close()
         self.log_panel_widget.reset_tool_bar_log_buttons()
 
-    @exceptions.error_handler(scope='general')
     def reset(self):
         """ This function resets MEDUSA to its initial state. Usually is
         called after an exception has occurred.
@@ -1201,7 +1104,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Update status
         self.set_status('App state off')
 
-    @exceptions.error_handler(scope='general')
     def closeEvent(self, event):
         """This method is executed when the wants to close the application.
         All the processes and threads have to be closed
@@ -1289,7 +1191,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
         # Basic info types
         msg_signal = Signal(str, object, str)
-        exception_signal = Signal(exceptions.MedusaException, str)
         report_signal = Signal(object)
         # Plot info types
         plot_state_changed_signal = Signal(int)
@@ -1333,10 +1234,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                     elif info['info_type'] == errors.INFO_REPORT:
                         self.report_signal.emit(info['info'])
                     elif info['info_type'] == \
-                            resources.MedusaInterface.INFO_EXCEPTION:
-                        mode = info['mode'] if 'mode' in info else 'log'
-                        self.exception_signal.emit(info['info'], mode)
-                    elif info['info_type'] == \
                             resources.MedusaInterface.INFO_APP_STATE_CHANGED:
                         self.app_state_changed_signal.emit(info['info'])
                     elif info['info_type'] == \
@@ -1348,24 +1245,16 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                     else:
                         raise ValueError('Incorrect msg received in '
                                          'MedusaInterfaceListener')
-                except (EOFError, BrokenPipeError, ValueError) as e:
-                    # Broken pipe
-                    ex = exceptions.MedusaException(
-                        e, uid='MedusaInterfaceQueueError',
-                        importance='critical',
-                        msg='Catastrophic error in medusa interface '
-                            'communication queue',
-                        scope='general',
-                        origin='MedusaInterfaceListener.run')
-                    self.exception_signal.emit(ex, 'log')
-                except Exception as e:
-                    ex = exceptions.MedusaException(
-                        e, uid='MedusaInterfaceError',
-                        importance='critical',
-                        msg='Catastrophic error in MedusaInterfaceListener',
-                        scope='general',
-                        origin='MedusaInterfaceListener.run')
-                    self.exception_signal.emit(ex, 'log')
+                except (EOFError, BrokenPipeError):
+                    # The queue is gone: nothing more will arrive. Not
+                    # reported through it, which would loop
+                    logger.exception('The interface queue broke')
+                    break
+                except Exception:
+                    # A message this listener can't handle: the next ones
+                    # may be fine
+                    logger.exception('A message from the interface queue '
+                                     'could not be handled')
 
         def terminate(self):
             self.stop = True

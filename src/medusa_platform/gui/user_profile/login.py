@@ -1,14 +1,11 @@
 # Built-in imports
-import sys, os, json, traceback, webbrowser, pickle
+import os
 # External imports
 from PySide6.QtUiTools import loadUiType
-from PySide6 import QtCore, QtGui, QtWidgets
-from PySide6.QtCore import Qt
+from PySide6 import QtGui, QtWidgets
 # Medusa imports
 from medusa_platform import api_client
 from medusa_platform.gui import background, gui_utils
-from medusa_platform import exceptions
-from medusa_platform import constants
 from medusa_platform import paths
 
 # Load the .ui files
@@ -18,8 +15,6 @@ ui_main_dialog = loadUiType(paths.resource('gui/ui_files/login_dialog.ui'))[0]
 class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
     """ Dialog for Login to MEDUSA
     """
-
-    error_signal = QtCore.Signal(Exception)
 
     def __init__(self, accounts_manager, theme_colors=None, email=None):
         """ Class constructor
@@ -87,7 +82,6 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
         self.setModal(True)
         self.show()
 
-    @exceptions.error_handler(scope='general')
     def on_toggle_password_Action(self):
         if not self.password_shown:
             self.lineEdit_password.setEchoMode(QtWidgets.QLineEdit.Normal)
@@ -98,11 +92,6 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
             self.password_shown = False
             self.togglepasswordAction.setIcon(self.visibleIcon)
 
-    def handle_exception(self, mds_ex):
-        # Send exception to gui main
-        self.error_signal.emit(mds_ex)
-
-    @exceptions.error_handler(scope='general')
     def on_button_login_clicked(self):
         """Signs in, in the background: on a network that never answers, the
         request waits for its timeout before signing in without internet"""
@@ -121,7 +110,6 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
         if signing_in:
             self.label_error_msg.setText('')
 
-    @exceptions.error_handler(scope='general')
     def on_signed_in(self, offline, error):
         self.set_signing_in(False)
         if error is None:
@@ -132,7 +120,6 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
         else:
             raise error
 
-    @exceptions.error_handler(scope='general')
     def closeEvent(self, event):
         # Closing during a sign-in would leave it signed in, with no window
         if self.signing_in:

@@ -1,18 +1,13 @@
 # BUILT-IN MODULES
-import json, os
-import multiprocessing as mp
-import time
 
 # EXTERNAL MODULES
-from PySide6.QtUiTools import loadUiType
 from PySide6.QtWidgets import *
 from PySide6.QtCore import *
 from PySide6.QtGui import *
 # MEDUSA MODULES
-from medusa_platform import utils
 from medusa.settings_schema import *
 from medusa_platform.gui.plots_panel import plots_panel_config, real_time_plots
-from medusa_platform import constants, exceptions
+from medusa_platform import constants, errors, exceptions
 from medusa_platform import paths
 from medusa_platform import config_store
 from medusa_platform.gui.qt_widgets import dialogs
@@ -64,16 +59,6 @@ class PlotsPanelWidget(QWidget):
                 msg, style='warning'))['tabs'] or None
         self.update_plots_panel()
 
-    def handle_exception(self, ex):
-        # Treat exception
-        if not isinstance(ex, exceptions.MedusaException):
-            ex = exceptions.MedusaException(
-                ex, importance='unknown',
-                scope='plots',
-                origin='plots_panel/plots_panel/handle_exception')
-        # Notify exception to gui main
-        self.medusa_interface.error(ex)
-
     def add_tab(self, tab_name):
         grid_widget = QWidget()
         grid_layout = QGridLayout()
@@ -92,13 +77,11 @@ class PlotsPanelWidget(QWidget):
                 else:
                     plot_handler.active = False
 
-    @exceptions.error_handler(scope='plots')
     def set_undocked(self, undocked):
         self.undocked = undocked
         # Change icon and tooltip
         self.reset_tool_bar_plot_buttons()
 
-    @exceptions.error_handler(scope='plots')
     def reset_tool_bar_plot_buttons(self):
         # Set icons in buttons
         self.toolButton_plot_start.setIcon(
@@ -117,7 +100,6 @@ class PlotsPanelWidget(QWidget):
                 gu.get_icon("open_in_new.svg", self.theme_colors))
             self.toolButton_plot_undock.setToolTip('Undock')
 
-    @exceptions.error_handler(scope='plots')
     def set_up_tool_bar_plot(self):
         """ This method creates the QAction buttons displayed in the toolbar
         """
@@ -126,12 +108,10 @@ class PlotsPanelWidget(QWidget):
         self.toolButton_plot_start.clicked.connect(self.plot_start)
         self.toolButton_plot_config.clicked.connect(self.open_plots_panel_config_dialog)
 
-    @exceptions.error_handler(scope='plots')
     def update_lsl_config(self, lsl_config):
         self.lsl_config = lsl_config
         self.update_plots_panel()
 
-    @exceptions.error_handler(scope='plots')
     def open_plots_panel_config_dialog(self, checked=None):
         # Check errors
         if len(self.lsl_config['working_streams']) == 0:
@@ -153,17 +133,14 @@ class PlotsPanelWidget(QWidget):
         self.plots_panel_config_dialog.rejected.connect(
             self.reset_plots_panel)
 
-    @exceptions.error_handler(scope='plots')
     def set_plots_panel_config(self):
         self.plots_panel_config = \
             self.plots_panel_config_dialog.get_config()
         self.update_plots_panel()
 
-    @exceptions.error_handler(scope='plots')
     def reset_plots_panel(self):
         self.update_plots_panel()
 
-    @exceptions.error_handler(scope='plots')
     def update_plots_panel(self):
         # Check plots_panel_config
         if self.plots_panel_config is None:
@@ -265,14 +242,10 @@ class PlotsPanelWidget(QWidget):
                               'Please, reset the configuration of this ' \
                               'plot.' % (plot_uid, str(e))
                         raise exceptions.IncorrectSettingsConfig(msg)
-                    except Exception as e:
-                        msg = type(e)('Plot %i. %s' % (plot_uid, str(e)))
-                        ex = exceptions.MedusaException(
-                            msg, importance='unknown',
-                            scope='plots',
-                            origin='PlotsWidget/update_plots_panel'
-                        )
-                        self.medusa_interface.error(ex)
+                    except Exception as error:  # noqa: BLE001
+                        # The other plots are still shown
+                        errors.report(error, doing='loading plot %i' %
+                                      plot_uid)
                         continue
                     # Add plot
                     grid_layout.addWidget(
@@ -283,7 +256,6 @@ class PlotsPanelWidget(QWidget):
                         item['span'][1])
                     self.plots_handlers.append(tab_plots_handlers)
 
-    @exceptions.error_handler(scope='plots')
     def clear_plots_grid(self):
         """
         Clears the grid of the plots panel by removing all tabs and widgets.
@@ -308,7 +280,6 @@ class PlotsPanelWidget(QWidget):
         # Reset plot handlers
         self.plots_handlers.clear()
 
-    @exceptions.error_handler(scope='plots')
     def plot_start(self, checked=None):
         """ This function is called when the plot_start button is clicked. Take
         into account that this button is called to start or to stop plotting,
@@ -359,7 +330,6 @@ class PlotsPanelWidget(QWidget):
                 self.toolButton_plot_start.setIcon(
                     gu.get_icon("visibility.svg", self.theme_colors))
 
-    # @exceptions.error_handler(scope='plots')
     # def reset_plots(self):
     #     # Reset the plots
     #     for tab_plots_handlers in self.plots_handlers:

@@ -268,14 +268,16 @@ class LSLGeneralChannelSelection(GeneralChannelSelection):
             if checkbox_widget is not None:
                 ch_dict['selected'] = checkbox_widget.isChecked()
             else:
-                raise ValueError
+                raise ValueError('Row %i of the channels table has no '
+                                 'checkbox' % row)
 
             # Get line edit for medusa_label
             label_widget = self.channels_table.cellWidget(row, 1)
             if label_widget is not None:
                 ch_dict['medusa_label'] = label_widget.text()
             else:
-                raise ValueError
+                raise ValueError('Row %i of the channels table has no '
+                                 'label' % row)
 
             # Get remaining fields
             for col in range(2, self.channels_table.columnCount()):
@@ -642,13 +644,15 @@ class LSLEEGChannelSelection(GeneralChannelSelection):
             if checkbox_widget is not None:
                 ch_dict['selected'] = checkbox_widget.isChecked()
             else:
-                raise ValueError
+                raise ValueError('Row %i of the channels table has no '
+                                 'checkbox' % row)
             # Get line edit for medusa_label
             label_widget = self.channels_table.cellWidget(row, 1)
             if label_widget is not None:
                 ch_dict['medusa_label'] = label_widget.text()
             else:
-                raise ValueError
+                raise ValueError('Row %i of the channels table has no '
+                                 'label' % row)
             # Get coordinates
             if self.channels_table.cellWidget(row, 2).isEnabled():
                 ch_dict['x_pos'] = (

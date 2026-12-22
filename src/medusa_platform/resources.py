@@ -97,10 +97,10 @@ class AppSkeleton(mp.Process):
         # Data receiver
         self.manager_thread = None
 
-    @exceptions.error_handler(def_importance='critical', scope='app')
     def run(self):
-        """Sets up the working threads and the app. Any unhandled exception will
-        kill the process.
+        """The app's process: sets up the working threads and runs the app.
+        An exception that leaves the app's code stops the app, and Platform
+        tells the user (errors.py).
         """
         # This is the app's own process: its log and its errors go to the
         # main process, which writes the file and shows them (logs.py,
@@ -108,14 +108,30 @@ class AppSkeleton(mp.Process):
         logs.configure_child(self.medusa_interface.queue_to_medusa)
         errors.use_queue(self.medusa_interface.queue_to_medusa)
         errors.catch_uncaught()
-        # Working threads
-        self.setup_lsl_workers()
-        self.setup_manager_thread()
-        # Main method (blocking)
-        self.main()
-        # Join the working threads
-        self.lsl_workers_join()
-        self.manager_thread.join()
+        try:
+            self.setup_lsl_workers()
+            self.setup_manager_thread()
+            # Main method (blocking)
+            self.main()
+            self.lsl_workers_join()
+            self.manager_thread.join()
+        except Exception as error:  # noqa: BLE001
+            self.stop_after_error(error)
+
+    def stop_after_error(self, error):
+        """Reports an error that stops the app, and lets the app close what
+        it opened (stop_on_error)."""
+        errors.report(error, doing='running the app', stopped=errors.APP)
+        try:
+            self.stop_on_error()
+        except Exception:
+            logger.exception('stop_on_error failed')
+
+    def stop_on_error(self):
+        """Called when an error has stopped the app, after Platform has told
+        the user. Override it to close what the app opened, such as a Unity
+        window. By default, nothing.
+        """
 
     def setup_lsl_workers(self):
         """Creates and starts the working threads that receive the LSL streams.
@@ -153,12 +169,12 @@ class AppSkeleton(mp.Process):
         for worker in self.lsl_workers.values():
             worker.stop = True
 
-    @exceptions.error_handler(
-        def_importance='critical', scope='app',
-        def_origin='AppSkeleton.manager_thread_worker')
     def manager_thread_wrapper(self):
-        """This wrapper is just used to improve error handing"""
-        self.manager_thread_worker()
+        """The manager thread: an exception that leaves it stops the app."""
+        try:
+            self.manager_thread_worker()
+        except Exception as error:  # noqa: BLE001
+            self.stop_after_error(error)
 
     def setup_manager_thread(self):
         """Creates and starts the manager thread
@@ -243,17 +259,6 @@ class AppSkeleton(mp.Process):
         return rec_streams_info
 
     @abstractmethod
-    def handle_exception(self, ex):
-        """This function handles all the exceptions in this process
-
-        Parameters
-        ----------
-        ex : Exception
-             Exception or subclasses
-        """
-        raise NotImplementedError
-
-    @abstractmethod
     def check_lsl_config(self, working_lsl_streams_info):
         """This function has to check the LSL config. For example, some apps
         may require an LSL stream with a specific name, or a minimum of 2 LSL
@@ -286,15 +291,11 @@ class AppSkeleton(mp.Process):
         or from medusa through app_state and run_state. App attribute stop must
         control when the thread must finish.
 
-        If this method raises an unhandled exception and is terminated,
-        the app cannot recover from the error. Thus the importance of unhandled
-        exceptions in this method is CRITICAL. For correct error handling,
-        decorate the method with:
-            @exceptions.error_handler(importance=exceptions.EXCEPTION_CRITICAL)
+        An exception that leaves this method stops the app, and Platform
+        tells the user: there is no need to catch it.
 
         Basic scheme:
 
-        @exceptions.error_handler(importance=exceptions.EXCEPTION_CRITICAL)
         def manager_thread_worker(self):
             while not self.stop:
                 # Do stuff here
@@ -308,13 +309,12 @@ class AppSkeleton(mp.Process):
         app is closed and all the information is saved. A basic scheme is
         provided, but custom pipelines can be implemented.
 
-       Unhandled exceptions may not be critical in this method
-            @exceptions.error_handler(importance=exceptions.EXCEPTION_CRITICAL)
+        An exception that leaves this method stops the app, and Platform
+        tells the user: there is no need to catch it.
 
         Basic scheme:
 
-        @exceptions.error_handler()
-        def manager_thread_worker(self):
+        def main(self):
             # 1 - Change app state to powering on
             self.medusa_interface.app_state_changed(
                 constants.APP_STATE_POWERING_ON)
@@ -340,13 +340,8 @@ class AppSkeleton(mp.Process):
         from GUIs.  This function is called by the manager thread when receives
         and event in queue from gui.
 
-        Basic scheme:
-
-        try:
-            # Do stuff here
-            pass
-        except Exception as e:
-            self.handle_exception(e)
+        An exception that leaves this method stops the app, and Platform
+        tells the user: there is no need to catch it.
 
         Parameters
         ----------
@@ -400,10 +395,6 @@ class LSLStreamAppWorker(th.Thread):
         self.timestamps = np.zeros((0,))
         self.lsl_timestamps = np.zeros((0,))
 
-    def handle_exception(self, ex):
-        self.medusa_interface.error(ex)
-
-    @exceptions.error_handler(def_importance='important', scope='app')
     def run(self):
         """Method executed by the thread. It contains an infinite loop that
         receives and stores samples from a lsl receiver. The attribute
@@ -416,14 +407,15 @@ class LSLStreamAppWorker(th.Thread):
             try:
                 chunk_data, chunk_times, chunk_lsl_times = \
                     self.receiver.get_chunk()
-            except exceptions.LSLStreamTimeout as e:
+            except exceptions.LSLStreamTimeout:
                 error_counter += 1
                 if error_counter > 5:
-                    raise exceptions.MedusaException(
-                        e, importance='important',
-                        msg='LSLStreamAppWorker is not receiving signal from '
-                            '%s. Is the device connected?' % self.receiver.name,
-                        scope='app', origin='LSLStreamAppWorker.run')
+                    # Without its signal the app can't go on
+                    errors.report(errors.PlatformError(
+                        'No signal from %s. Check that the amplifier is on '
+                        'and streaming.' % self.receiver.name),
+                        stopped=errors.APP)
+                    return
                 else:
                     self.medusa_interface.log(
                         msg='LSLStreamAppWorker is not receiving signal from '
@@ -572,7 +564,6 @@ class MedusaInterface:
 
     # BASIC INFO TYPES
     INFO_LOG = "log_info"
-    INFO_EXCEPTION = "exception"
 
     # PLOT INFO TYPES
     INFO_PLOT_STATE_CHANGED = "run_state_changed"
@@ -611,27 +602,6 @@ class MedusaInterface:
                                   'info': msg,
                                   'style': style,
                                   'mode': mode})
-
-    def error(self, ex, mode='log'):
-        """Notifies to medusa that an error has occurred in a plot
-
-        Parameters
-        ----------
-        ex : exceptions.MedusaException or Exception
-             Exception that has to be notified. If it is a MEDUSA expcetion,
-             different actions will be taken depending on the scope and
-             importance.
-        mode: str {'log', 'dialog}
-            Way to show the exception. If 'log', a summary will be displayed
-            in the log panel. If dialog, the exception message will be
-            displayed in a dialog.
-        """
-        if not isinstance(ex, exceptions.MedusaException):
-            ex = exceptions.MedusaException(ex)
-        self.queue_to_medusa.put(
-            {'info_type': self.INFO_EXCEPTION,
-             'info': ex,
-             'mode': mode})
 
     def plot_state_changed(self, value):
         """Notifies to medusa that the plot state has changed. It has to be

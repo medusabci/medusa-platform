@@ -6,11 +6,13 @@ The window is also where every error ends up (errors.py): the tests record
 what it shows the user, and the first two fail on any.
 """
 
+import sys
 import threading
 import time
 from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication, QDialog
 
 from medusa_platform import api_client
@@ -63,6 +65,21 @@ def reported(monkeypatch):
 
 
 @pytest.fixture
+def hooks(monkeypatch):
+    """Platform's hooks for uncaught exceptions (errors.catch_uncaught),
+    restored after the test."""
+    monkeypatch.setattr(sys, 'excepthook', sys.excepthook)
+    monkeypatch.setattr(threading, 'excepthook', threading.excepthook)
+    errors.catch_uncaught()
+
+
+def as_qt_does(method):
+    """Calls a method the way Qt calls a slot: an exception it raises goes
+    to the hooks, not to the caller."""
+    QTimer.singleShot(0, method)
+
+
+@pytest.fixture
 def answered(monkeypatch):
     """Records which checks at start got their answer to the window."""
     answered = []
@@ -79,8 +96,11 @@ def wait_until(condition, what, timeout=10):
     deadline = time.monotonic() + timeout
     while not condition():
         assert time.monotonic() < deadline, what
-        QApplication.processEvents()
-        time.sleep(0.01)
+        # A short event loop, as Platform runs them: an exception in a slot
+        # goes to the hooks. processEvents() would raise it here instead
+        loop = QEventLoop()
+        QTimer.singleShot(10, loop.quit)
+        loop.exec()
 
 
 def wait_for_queue(window, reported):
@@ -254,7 +274,8 @@ def test_an_app_that_dies_is_noticed(qapp, reported, medusabci):
     assert window.apps_panel_widget.app_process is None
 
 
-def test_an_error_is_shown_once_every_time(qapp, reported, medusabci):
+def test_an_error_is_shown_once_every_time(qapp, reported, hooks,
+                                           medusabci):
     """A panel has one route to report an error: with two (its own dialog
     and the main window's), the user got two dialogs for one mistake. And
     making the same mistake again shows it again."""
@@ -264,14 +285,14 @@ def test_an_error_is_shown_once_every_time(qapp, reported, medusabci):
     window.change_study_mode()
 
     # A hint: creating a study element with nothing selected in the tree
-    window.studies_panel_widget.on_create_element()
+    as_qt_does(window.studies_panel_widget.on_create_element)
     wait_until(lambda: reported['errors'], 'the hint did not arrive')
     wait_for_queue(window, reported)
     assert reported['dialogs'] == [hint]
     assert reported['errors'][0].expected
 
     # The user closes the dialog and tries again, at once
-    window.studies_panel_widget.on_create_element()
+    as_qt_does(window.studies_panel_widget.on_create_element)
     wait_until(lambda: len(reported['errors']) == 2,
                'the second time, nothing happened')
     wait_for_queue(window, reported)
