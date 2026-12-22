@@ -5,7 +5,13 @@ Nothing here runs in the apps' processes: multiprocessing doesn't re-import a
 package's __main__ in its children. Process-wide setup is in __init__.py.
 """
 
+import logging
 import sys
+
+from medusa_platform import logs
+
+# First of all: whatever fails from here on is in the log (logs.py)
+logs.configure()
 
 from PySide6.QtWidgets import QApplication
 
@@ -14,6 +20,8 @@ from medusa_platform.accounts_manager import AccountsManager
 from medusa_platform.gui.main_window import GuiMainClass
 from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui.user_profile import login
+
+logger = logging.getLogger(__name__)
 
 
 def sign_in(accounts_manager):
@@ -33,6 +41,8 @@ def main():
     # paths.py finds every location from the program folder: the folder
     # holding src/ (P1). A copy of the package anywhere else can't run
     if not (paths.program_dir() / 'pyproject.toml').is_file():
+        logger.critical('No pyproject.toml in the program folder, %s',
+                        paths.program_dir())
         dialogs.error_dialog(
             "MEDUSA Platform can't find its program folder, so it can't run "
             "from here. Install it with the MEDUSA installer, or run it from "
@@ -43,11 +53,17 @@ def main():
     # account) closes it, and another account can sign in
     exit_code = 0
     while accounts_manager.signed_in or sign_in(accounts_manager):
+        logger.info('Signed in as %s%s', accounts_manager.account,
+                    ', without internet'
+                    if accounts_manager.signed_in_offline else '')
         main_window = GuiMainClass(accounts_manager)
+        logger.info('Main window open')
         exit_code = application.exec()
+        logger.info('Main window closed')
         if accounts_manager.signed_in:
             # Closed by the user
             break
+    logger.info('MEDUSA Platform closed, exit code %s', exit_code)
     return exit_code
 
 

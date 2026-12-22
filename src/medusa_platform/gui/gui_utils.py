@@ -345,7 +345,6 @@ def get_property(handle, name):
         idx_1 = css.find(name + ":")
         if idx_1 == -1:
             # It does not exist
-            print(handle.styleSheet())
             raise ValueError('Property "%s" is not specified in %s.' % (name, handle))
 
         idx_2 = css[idx_1:].find(";")

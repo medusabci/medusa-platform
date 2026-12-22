@@ -1,4 +1,5 @@
 # BUILT-IN MODULES
+import logging
 import time, socket
 import warnings
 
@@ -12,6 +13,8 @@ from medusa import meeg
 # MEDUSA MODULES
 from medusa_platform import exceptions
 from medusa_platform import utils
+
+logger = logging.getLogger(__name__)
 
 
 def get_lsl_streams(wait_time=0.1, force_one_stream=False, **kwargs):
@@ -631,8 +634,8 @@ class LSLStreamReceiver:
                 if self.aliasing_correction:
                     dt_aliasing = local_times[0] - self.last_t_local
                     if dt_aliasing < 0 and self.last_t_local != -1:
-                        print('%sCorrecting an aliasing of %.4f ms...' %
-                              (self.TAG, dt_aliasing * 1000))
+                        logger.debug('%s correcting an aliasing of %.4f ms',
+                                     self.TAG, dt_aliasing * 1000)
                         corrected_times = np.linspace(
                             self.last_t_local, local_times[-1], len(local_times) + 1)
                         local_times = corrected_times[1:]

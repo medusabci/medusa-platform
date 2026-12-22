@@ -3,12 +3,12 @@
 @version: 2.0 (05/05/2022)
 """
 
+import logging
 import selectors
 import socket
 import sys
 import threading
 import time
-import traceback
 import struct
 import json
 import io
@@ -16,6 +16,8 @@ import select
 import queue
 from contextlib import closing
 from abc import ABC, abstractmethod
+
+logger = logging.getLogger(__name__)
 
 
 class TCPClient(ABC):
@@ -96,12 +98,12 @@ class TCPClient(ABC):
         """
         # Check if the server is up
         if not self.is_socket_open(self.ip, self.port):
-            print(self.TAG, 'ERROR: Cannot connect! It seems that the server '
+            logger.warning('ERROR: Cannot connect! It seems that the server '
                             'socket is not open yet')
             return
 
         # Open a TCP/IP socket
-        print(self.TAG, '> Starting TCP/IP client...')
+        logger.info('Starting TCP/IP client...')
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         # Set the socket in non-blocking mode
         self.socket.setblocking(False)
@@ -113,7 +115,7 @@ class TCPClient(ABC):
         self.message = TCPClientMessage(self.selector,
                                         self.socket, (self.ip, self.port))
         self.selector.register(self.socket, events, data=self.message)
-        print(self.TAG, '> Connected to %s:%s!' % (self.ip, self.port))
+        logger.info('Connected to %s:%s!' % (self.ip, self.port))
 
         # Start the listening working loop
         self.must_stop_working_loop = False
@@ -130,15 +132,14 @@ class TCPClient(ABC):
         thread.
         """
         # Stop working loop
-        print(self.TAG, '> Closing signal received!')
+        logger.debug('Closing signal received!')
         self.must_stop_working_loop = True
 
         # Closing selector
         try:
             self.selector.unregister(self.socket)
         except Exception:
-            print(self.TAG, 'Error: selection.unregister() exception: %s' %
-                  traceback.format_exc())
+            logger.exception("Couldn't unregister the socket")
         self.selector.close()
         self.selector = None
 
@@ -146,17 +147,16 @@ class TCPClient(ABC):
         try:
             self.socket.close()
         except OSError:
-            print(self.TAG, 'Error: socket.close() exception: %s' %
-                  traceback.format_exc())
+            logger.exception("Couldn't close the socket")
         finally:
             # Delete reference to socket object for garbage collection
             self.socket = None
 
         # Wait the working thread to end
         self.working_loop.join()
-        print(self.TAG, '> Working loop thread joined')
+        logger.debug('Working loop thread joined')
 
-        print(self.TAG, '> Client closed!')
+        logger.info('Client closed!')
 
     def _working_loop(self):
         """ This function is executed by the TCPClient_WorkingLoopThread to
@@ -168,7 +168,7 @@ class TCPClient(ABC):
         abstract method so other class that inherit TCPClient can receive it.
         """
         try:
-            print(self.TAG, '[thread] > Working loop started')
+            logger.debug('Working loop started')
             while not self.must_stop_working_loop:
                 events = self.selector.select(timeout=0)
                 for key, mask in events:
@@ -181,11 +181,10 @@ class TCPClient(ABC):
                 if not self.selector.get_map():
                     break
         except (TCPServerDisconnected, ConnectionResetError):
-            print(self.TAG, '[thread] > Server disconnected!')
+            logger.info('Server disconnected!')
         except Exception:
-            print(self.TAG, '[thread] > Exception occurred: %s' %
-                  traceback.format_exc())
-        print(self.TAG, '[thread] > Working loop ended')
+            logger.exception('The working loop failed')
+        logger.debug('Working loop ended')
         return
 
     @staticmethod
@@ -379,7 +378,7 @@ class TCPClientMessage:
         else:
             raise ValueError(f"Invalid events mask mode {mode!r}.")
         self.selector.modify(self.socket, events, data=self)
-        print(self.TAG, "Changed functionality to: %s" % mode)
+        logger.debug("Changed functionality to: %s" % mode)
 
     # -------------------------------- READING ---------------------------------
     def _read(self):
@@ -439,7 +438,7 @@ class TCPClientMessage:
             data = self.socket.recv(no_bytes)
         except BlockingIOError or ConnectionResetError:
             # Resource temporarily unavailable (errno EWOULDBLOCK)
-            print(self.TAG, '> Server (%s, %i) is temporarily unavailable' %
+            logger.debug('Server (%s, %i) is temporarily unavailable' %
                   (self.server_ip, self.server_port))
             pass
         else:
@@ -529,7 +528,7 @@ class TCPClientMessage:
         else:
             # Unknown content-type
             recv_message = data
-        print(self.TAG, "> Received from server (%s, %i) [%s]: %s" %
+        logger.debug("Received from server (%s, %i) [%s]: %s" %
               (self.server_ip, self.server_port, self._jsonheader[
                   "content-type"], recv_message))
         return recv_message
@@ -549,7 +548,7 @@ class TCPClientMessage:
         """
         # Request something to send
         self._send_requests.append(content)
-        print(self.TAG, '> Requested to send: %s' % content)
+        logger.debug('Requested to send: %s' % content)
 
     def _write(self):
         """ Processes messages to be written.
@@ -610,11 +609,11 @@ class TCPClientMessage:
                 sent = self.socket.send(self._send_buffer)
             except BlockingIOError:
                 # Resource temporarily unavailable (errno EWOULDBLOCK)
-                print(self.TAG, '> Server (%s, %i) is temporarily unavailable' %
+                logger.debug('Server (%s, %i) is temporarily unavailable' %
                       (self.server_ip, self.server_port))
                 pass
             else:
-                print(self.TAG, ' Sent to server (%s, %i): %s' %
+                logger.debug('Sent to server (%s, %i): %s' %
                       (self.server_ip, self.server_port,
                        self._send_buffer[:sent]))
                 self._send_buffer = self._send_buffer[sent:]

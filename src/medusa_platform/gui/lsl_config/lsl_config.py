@@ -1,6 +1,7 @@
 # Built-in imports
+import logging
 import copy
-import sys, os, json, traceback, math
+import sys, os, json, math
 # External imports
 from PySide6.QtUiTools import loadUiType
 from PySide6 import QtGui, QtWidgets
@@ -18,6 +19,8 @@ from medusa_platform import paths
 from medusa_platform import config_store
 from medusa_platform.gui.lsl_config.channel_selection_dialogs import (
     LSLEEGChannelSelection, LSLGeneralChannelSelection)
+
+logger = logging.getLogger(__name__)
 
 # Load the .ui files
 ui_main_dialog = loadUiType(
@@ -322,7 +325,7 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
             self.handle_exception(e)
 
     def handle_exception(self, ex):
-        traceback.print_exc()
+        logger.exception('Error in the LSL configuration')
         dialogs.error_dialog(str(ex), ex.__class__.__name__, self.theme_colors)
 
 
@@ -777,6 +780,6 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
         super().reject()
 
     def handle_exception(self, ex):
-        traceback.print_exc()
+        logger.exception('Error in the LSL configuration')
         dialogs.error_dialog(str(ex), ex.__class__.__name__, self.theme_colors)
 

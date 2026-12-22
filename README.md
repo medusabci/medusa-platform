@@ -43,6 +43,8 @@ GitHub runs the lint and the tests on Windows on every push and pull request (`.
   - Platform's internal state goes to `.runtime\`;
   - your user data goes to `~\MEDUSA\Platform\<account>\`;
   - to start with no account and fresh settings, set `MEDUSA_HOME` to an empty folder.
+- **The log:** everything Platform and its apps report goes to `platform.log` (Help → Open log folder; `.runtime\logs\` here), and to the console when you start it from one. Set `MEDUSA_LOG_LEVEL=DEBUG` for more detail.
+- **No amplifier at hand:** `uv run tools/lsl_test_stream.py` streams a test signal over LSL.
 - **Running it as when installed** (one "MEDUSA Platform" process in Task Manager, no console): build the launcher in [medusa-platform-exe](https://github.com/medusabci/medusa-platform-exe) and copy `medusa_platform.exe` into `.venv\Scripts\`.
 - **Apps from previous versions** don't run in this version until they are ported. Create test apps from the templates (*Create app*).
 

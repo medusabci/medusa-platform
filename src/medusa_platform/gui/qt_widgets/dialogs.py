@@ -1,4 +1,5 @@
 # Python imports
+import logging
 import multiprocessing
 import os, time
 # External imports
@@ -11,6 +12,8 @@ from medusa_platform import constants
 from medusa_platform import paths
 # Medusa imports
 from medusa_platform.gui import gui_utils
+
+logger = logging.getLogger(__name__)
 
 
 # PREDEFINED DIALOG GUIS
@@ -191,7 +194,7 @@ class ThreadProgressDialog(MedusaDialog):
             if progress_dialog.abort:
                 break
 
-        print('Thread terminated')
+        logger.debug('Thread terminated')
 
     # Show dialog
     progress_dialog = ThreadProgressDialog('Progress bar test', 0, 100)
@@ -476,7 +479,7 @@ if __name__ == '__main__':
             if progress_dialog.abort:
                 break
 
-        print('Thread terminated')
+        logger.debug('Thread terminated')
 
     application = QApplication(sys.argv)
     # Show dialog

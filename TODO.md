@@ -103,7 +103,7 @@ Entries are ordered to avoid rework, not to keep today's apps running (principle
 | P15 | One locked environment per major, updated in place by the installer | High | Medium | Pending |
 | P16 | Harden the medusabci.com client (TLS, timeouts) and its error messages | High | Medium | Done |
 | P17 | Studies as BIDS datasets, created by a study wizard | High | High | Pending |
-| P18 | Errors and logging: one model, one log file, no silent failures | High | High | Pending |
+| P18 | Errors and logging: one model, one log file, no silent failures | High | High | In progress |
 
 ---
 
@@ -1272,13 +1272,16 @@ Both modules stay small enough to read in one sitting (about 150 lines each), wi
 **Required changes**
 
 *Step 1 — Nothing is lost: the log file* (this was P10 step 3)
-- [ ] `logs.py`: `configure()`, called first in `__main__`. The rotating `platform.log`, the console in developer mode, the run's header, and `MEDUSA_LOG_LEVEL`.
-- [ ] Everything that went nowhere goes to the file: uncaught exceptions (`sys.excepthook`, `threading.excepthook`), Qt's messages (`qInstallMessageHandler`), Python `warnings` (`logging.captureWarnings`), and hard crashes (`faulthandler`, to `crash.log`).
-- [ ] The apps' processes log through the interface queue into the same file.
-- [ ] Every line of the log panel is also written to the file, and so is the report `handle_exception` printed to `stderr`.
-- [ ] Replace the 109 `print()` calls with per-module loggers (`logging.getLogger(__name__)`), and add ruff's `T20`. Move `acquisition/lsl_outlet.py`, a script that streams a test signal when imported, to `tools/lsl_test_stream.py`, until P14's simulated streams replace it.
-- [ ] Help → Open log folder.
-- [ ] Tests (key functions): a record from the main process and one from a child process reach the file; an exception in a thread is logged.
+- [x] `logs.py`: `configure()`, called first in `__main__`. The rotating `platform.log`, the console in developer mode, the run's header, and `MEDUSA_LOG_LEVEL`. `__main__` also logs who signs in, and when the main window opens and closes.
+- [x] Everything that went nowhere goes to the file: uncaught exceptions (`sys.excepthook`, `threading.excepthook`), Qt's messages (`qInstallMessageHandler`), Python `warnings` (`logging.captureWarnings`), and hard crashes (`faulthandler`, to `crash.log`).
+- [x] The apps' processes log through the interface queue into the same file.
+- [x] Every line of the log panel is also written to the file, and so is the report `handle_exception` printed to `stderr`.
+- [x] Replace the `print()` calls with per-module loggers (`logging.getLogger(__name__)`), and add ruff's `T20`. Of the 109, 41 in the TCP bridge became records (info for connections, debug for each message), 30 in the plots configuration were deleted because each is followed by `raise`, and 9 in the plots are commented out. The 10 `traceback.print_exc()` calls log their traceback. Move `acquisition/lsl_outlet.py`, a script that streams a test signal when imported, to `tools/lsl_test_stream.py`, until P14's simulated streams replace it.
+- [x] Help → Open log folder.
+- [x] Tests (key functions): a record from the main process and one from a child process reach the file; an exception in a thread is logged. They run in a process of their own (`tests/logging_run.py`), because setting up the log changes the whole process.
+- [ ] Smoke test.
+
+One gap stays open until step 3's boundary for the app's process: an exception that leaves that process's `run()` is printed by `multiprocessing` itself, and never reaches the hooks. Today the `error_handler` decorator on `AppSkeleton.run` catches it first.
 
 *Step 2 — One error model and one way to report*
 - [ ] `errors.py`: `PlatformError`, `report(error, doing=…, stopped=…)` and the table above (dialog or log panel, one dialog at a time, repeats counted, never over a run). `api_client.WebError` and the LSL and settings errors become `PlatformError`s.

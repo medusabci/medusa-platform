@@ -28,6 +28,8 @@ from medusa_platform import constants, exceptions
 from medusa_platform import paths
 from medusa_platform.gui.qt_widgets.dialogs import ThreadProgressDialog
 
+logger = logging.getLogger(__name__)
+
 ui_plots_panel_widget = loadUiType(
     paths.resource('gui/ui_files/apps_panel_widget.ui'))[0]
 
@@ -1814,8 +1816,7 @@ class FakeUser(QThread):
             self.session_finished.emit()
 
     def debug_session_state(self, step):
-        print('\nStep %i --------' % step)
-        print('App state: %i' % self.app_state.value)
-        print('Run state: %i' % self.run_state.value)
+        logger.debug('Session step %i: app state %i, run state %i', step,
+                     self.app_state.value, self.run_state.value)
 
 

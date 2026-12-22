@@ -1,5 +1,6 @@
 # Built-in imports
-import os, traceback
+import logging
+import os
 # External imports
 from PySide6.QtUiTools import loadUiType
 from PySide6 import QtGui, QtWidgets
@@ -8,6 +9,8 @@ from medusa_platform.gui import gui_utils
 from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform import constants
 from medusa_platform import paths
+
+logger = logging.getLogger(__name__)
 
 # Load the .ui files
 create_app_dialog = loadUiType(
@@ -47,7 +50,7 @@ class CreateAppDialog(QtWidgets.QDialog, create_app_dialog):
             self.handle_exception(e)
 
     def handle_exception(self, ex):
-        traceback.print_exc()
+        logger.exception('Error in the create-app dialog')
         dialogs.error_dialog(str(ex), 'Error', self.theme_colors)
 
     def accept(self):

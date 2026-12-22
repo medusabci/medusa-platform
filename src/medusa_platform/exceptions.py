@@ -1,6 +1,9 @@
+import logging
 import traceback, functools
 import threading, multiprocessing
 import warnings
+
+logger = logging.getLogger(__name__)
 
 
 def error_handler(scope, def_importance=None, def_msg=None, def_origin=None,
@@ -120,7 +123,7 @@ def error_handler(scope, def_importance=None, def_msg=None, def_origin=None,
                                     'process or thread and medusa_interface '
                                     'is None! This exception will not be '
                                     'passed to the main gui.')
-                                traceback.print_exc()
+                                logger.exception('Exception with no handler to report it')
                 else:
                     warnings.warn('Method handle_exception is None. '
                                   'Exceptions should be handled manually!')
@@ -134,7 +137,7 @@ def error_handler(scope, def_importance=None, def_msg=None, def_origin=None,
                                       'process or thread and medusa_interface '
                                       'is None! This exception will not be '
                                       'passed to the main gui.')
-                        traceback.print_exc()
+                        logger.exception('Exception with no handler to report it')
 
                 if raise_exception:
                     raise mds_ex

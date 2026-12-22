@@ -1,4 +1,5 @@
 # PYTHON MODULES
+import logging
 from abc import abstractmethod, ABC
 import multiprocessing as mp
 import threading as th
@@ -17,6 +18,9 @@ from medusa_platform import paths
 from medusa_platform.acquisition import lsl_utils
 from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui import gui_utils
+from medusa_platform import logs
+
+logger = logging.getLogger(__name__)
 
 
 class AppSkeleton(mp.Process):
@@ -98,6 +102,9 @@ class AppSkeleton(mp.Process):
         """Sets up the working threads and the app. Any unhandled exception will
         kill the process.
         """
+        # This is the app's own process: its log goes to the main process,
+        # which writes the file (logs.py)
+        logs.configure_child(self.medusa_interface.queue_to_medusa)
         # Working threads
         self.setup_lsl_workers()
         self.setup_manager_thread()
@@ -343,7 +350,8 @@ class AppSkeleton(mp.Process):
         event : object
             Event information. Recommended: dict with keys {event_type|data}
         """
-        print("Override this method!! Event: " + str(event))
+        logger.warning('An event reached the app but it does not '
+                       'override this method. Event: %s', event)
 
 
 class LSLStreamAppWorker(th.Thread):

@@ -75,6 +75,7 @@
     <addaction name="menuAction_help_tutorials"/>
     <addaction name="menuAction_help_forum"/>
     <addaction name="menuAction_help_bugs"/>
+    <addaction name="menuAction_help_log_folder"/>
     <addaction name="separator"/>
     <addaction name="menuAction_help_updates"/>
     <addaction name="menuAction_help_about"/>
@@ -167,6 +168,11 @@
   <action name="menuAction_help_bugs">
    <property name="text">
     <string>Bug reports</string>
+   </property>
+  </action>
+  <action name="menuAction_help_log_folder">
+   <property name="text">
+    <string>Open log folder</string>
    </property>
   </action>
   <action name="menuAction_help_updates">

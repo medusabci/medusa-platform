@@ -3,17 +3,19 @@
 @version: 2.0 (05/05/2022)
 """
 
+import logging
 import selectors
 import socket
 import sys
 import threading
-import traceback
 import struct
 import json
 import io
 import time
 from abc import ABC, abstractmethod
 from contextlib import closing
+
+logger = logging.getLogger(__name__)
 
 
 class TCPServer(ABC):
@@ -102,11 +104,11 @@ class TCPServer(ABC):
             Server's name.
         """
         if not isinstance(magic_str, str):
-            print(self.TAG, 'Cannot set up discovery mode if the magic '
+            logger.warning('Cannot set up discovery mode if the magic '
                             'UDP message is not a string!')
             return
         if not isinstance(port, int):
-            print(self.TAG, 'Cannot set up discovery mode if the port '
+            logger.warning('Cannot set up discovery mode if the port '
                             'is not an integer!')
             return
         self.discovery_data = {'port': port,
@@ -127,7 +129,7 @@ class TCPServer(ABC):
         target clients.
         """
         # Open a TCP/IP socket to accept connections
-        print(self.TAG, '> Opening TCP/IP server at %s:%s...' %
+        logger.info('Opening TCP/IP server at %s:%s...' %
               (self.ip, self.port))
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         # Avoid bind() exception: OSError: [Errno 48] Address already in use
@@ -136,7 +138,7 @@ class TCPServer(ABC):
         self.socket.bind((self.ip, self.port))
 
         # Enable the server to accept connections
-        print(self.TAG, '> Accepting connections in non-blocking mode...')
+        logger.debug('Accepting connections in non-blocking mode...')
         self.socket.listen()
         # Set the socket in non-blocking mode
         self.socket.setblocking(False)
@@ -169,18 +171,18 @@ class TCPServer(ABC):
         """ Stops the TCP/IP server by closing all the sockets created for
         each client, joining the working thread and closing the selector.
         """
-        print(self.TAG, '> Closing signal received!')
+        logger.debug('Closing signal received!')
 
         # Close working thread
         self.must_stop_working_loop = True
         self.working_loop.join()
-        print(self.TAG, '> Working loop thread closed')
+        logger.debug('Working loop thread closed')
 
         # Close discovery thread
         if self.discovery_loop is not None:
             self.must_stop_discovery_loop = True
             self.discovery_loop.join()
-            print(self.TAG, '> UDP discovery loop thread closed')
+            logger.debug('UDP discovery loop thread closed')
 
         # Close selector
         self.selector.close()
@@ -193,7 +195,7 @@ class TCPServer(ABC):
         # Restart everything
         self.selector = None
         self.socket = None
-        print(self.TAG, '> Server closed!')
+        logger.info('Server closed!')
 
     def _discovery_loop(self):
         """ This function is executed by the TCPServer_UDPDiscoveryThread to
@@ -206,7 +208,7 @@ class TCPServer(ABC):
         (3) the server's port, and (4) the server's name.
         """
         try:
-            print(self.TAG, '[udp_thread] > Discovery loop started')
+            logger.debug('Discovery loop started')
             while not self.must_stop_discovery_loop:
                 disc_msg = bytes(self.discovery_data['magic'] + self.ip + ':'
                                  + str(self.port) + ':' +
@@ -218,10 +220,9 @@ class TCPServer(ABC):
                                        )
                 time.sleep(1)
         except Exception:
-            print(self.TAG, '[thread] > Exception occurred')
-            print(traceback.format_exc())
+            logger.exception('The discovery loop failed')
         finally:
-            print(self.TAG, '[thread] > Discovery loop ended')
+            logger.debug('Discovery loop ended')
 
     def _working_loop(self):
         """ This function is executed by the TCPServer_WorkingLoopThread to
@@ -235,7 +236,7 @@ class TCPServer(ABC):
         abstract method so other class that inherit TCPServer can receive it.
         """
         try:
-            print(self.TAG, '[thread] > Working loop started')
+            logger.debug('Working loop started')
             while not self.must_stop_working_loop:
                 events = self.selector.select(timeout=0)
                 for key, mask in events:
@@ -256,10 +257,9 @@ class TCPServer(ABC):
                             self._close_client(message.client_ip + ':' +
                                                str(message.client_port))
         except Exception:
-            print(self.TAG, '[thread] > Exception occurred')
-            traceback.print_exc()
+            logger.exception('The working loop failed')
         finally:
-            print(self.TAG, '[thread] > Working loop ended')
+            logger.debug('Working loop ended')
 
     def _handle_new_client(self):
         """ Handles a new client connection to the server.
@@ -280,7 +280,7 @@ class TCPServer(ABC):
         client_socket, client_connection = self.socket.accept()
         client_socket.setblocking(False)
         client_ip, client_port = client_connection
-        print(self.TAG, '> Accepted new client from %s:%s!' %
+        logger.info('Accepted new client from %s:%s!' %
               (client_ip, client_port))
 
         # Create the message type
@@ -313,7 +313,7 @@ class TCPServer(ABC):
         """
         ip, port = client_address.split(':')
         port = int(port)
-        print(self.TAG, '> Client (%s, %i) closed the connection' % (
+        logger.info('Client (%s, %i) closed the connection' % (
             ip, int(port)))
         self.selector.unregister(self.clients[client_address]['socket'])
         self.clients[client_address]['socket'].close()
@@ -346,7 +346,7 @@ class TCPServer(ABC):
         if client_address in self.clients:
             self.clients[client_address]['data'].send(msg)
         else:
-            print(self.TAG, '> Unknown client %s' % client_address)
+            logger.warning('Unknown client %s' % client_address)
 
     # ---------------------------- ABSTRACT METHODS ----------------------------
     def send_command(self, client_addresses, msg):
@@ -489,7 +489,7 @@ class TCPServerMessage:
         else:
             raise ValueError(f"Invalid events mask mode {mode!r}.")
         self.selector.modify(self.socket, events, data=self)
-        print(self.TAG, "Changed functionality to: %s" % mode)
+        logger.debug("Changed functionality to: %s" % mode)
 
     # -------------------------------- READING ---------------------------------
     def _read(self):
@@ -549,7 +549,7 @@ class TCPServerMessage:
             data = self.socket.recv(no_bytes)
         except BlockingIOError:
             # Resource temporarily unavailable (errno EWOULDBLOCK)
-            print(self.TAG, '> Client (%s, %i) is temporarily unavailable' %
+            logger.debug('Client (%s, %i) is temporarily unavailable' %
                   (self.client_ip, self.client_port))
             pass
         else:
@@ -639,7 +639,7 @@ class TCPServerMessage:
         else:
             # Unknown content-type
             recv_message = data
-        print(self.TAG, "> Received from (%s, %i) [%s]: %s" %
+        logger.debug("Received from (%s, %i) [%s]: %s" %
               (self.client_ip, self.client_port, self._jsonheader[
                   "content-type"], recv_message))
         return recv_message
@@ -660,7 +660,7 @@ class TCPServerMessage:
         """
         # Request something to send
         self._send_requests.append(content)
-        print(self.TAG, '> Requested to send: %s' % content)
+        logger.debug('Requested to send: %s' % content)
 
     def _write(self):
         """ Processes messages to be written.
@@ -721,11 +721,11 @@ class TCPServerMessage:
                 sent = self.socket.send(self._send_buffer)
             except BlockingIOError:
                 # Resource temporarily unavailable (errno EWOULDBLOCK)
-                print(self.TAG, '> Client (%s, %i) is temporarily unavailable' %
+                logger.debug('Client (%s, %i) is temporarily unavailable' %
                       (self.client_ip, self.client_port))
                 pass
             else:
-                print(self.TAG, ' Sent to client (%s, %i): %s' %
+                logger.debug('Sent to client (%s, %i): %s' %
                       (self.client_ip, self.client_port,
                        self._send_buffer[:sent]))
                 self._send_buffer = self._send_buffer[sent:]

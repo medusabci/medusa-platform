@@ -65,6 +65,7 @@ medusa-platform/
 │   │   ├── paths.py              ← every runtime location (see "Where things live")
 │   │   ├── system.py             ← the only OS-specific code (AppUserModelID,
 │   │   │                           child processes, opening folders)
+│   │   ├── logs.py               ← the log file, for every process (TODO P18)
 │   │   ├── config_store.py       ← versioned config files (read / load / save)
 │   │   ├── constants.py
 │   │   ├── exceptions.py
@@ -81,7 +82,6 @@ medusa-platform/
 │   │   │                           install_app_bundle()  (APP CONTRACT)
 │   │   │
 │   │   ├── acquisition/          ← LSL layer
-│   │   │   ├── lsl_outlet.py
 │   │   │   └── lsl_utils.py
 │   │   ├── tcp/                  ← async bridge Platform ↔ child processes (Unity)
 │   │   │   ├── async_tcp_server.py
@@ -112,6 +112,7 @@ medusa-platform/
 │                                   of src/ in TODO P2
 │
 ├── tests/                        ← pytest, key functions only (§7)
+├── tools/                        ← scripts for developers (a test LSL stream)
 ├── .github/workflows/tests.yml   ← CI: ruff + pytest on Windows (§7)
 ├── art/                          ← assets (in repo)
 ├── pyproject.toml                ← direct dependencies, Python ==3.13.*; the package,
@@ -274,7 +275,12 @@ The `.zip` format is not versioned or documented (see TODO P3).
   - Bump a config's version when old files can no longer be used. There is no migration code.
 - **File dialogs start in the account's folders**, created with `gui_utils.existing_folder()`; each panel receives the folders it needs.
 - **Do not import from apps** in the core. The core only knows the contract (manifest + interface). Apps import from the core, never the other way around.
-- **Standard `logging`** with a single formatter. No `print()` in production.
+- **Log with standard `logging`; never `print()`** (lint rule `T20`). In each module: `logger = logging.getLogger(__name__)`.
+  - `logs.py` sends every record of every process to one file, `platform.log` in `paths.logs_dir()`, and also to the console when there is one. Uncaught exceptions, Qt's messages, Python warnings and hard crashes (`crash.log`) end up there too. Under the MEDUSA launcher there is no console, so the file is the only place to find an error afterwards.
+  - Levels: `info` for what Platform does (a connection opened, a run started), `debug` for detail someone asks for (each TCP message), `warning` and `error` for problems, and `logger.exception(…)` inside an `except` to keep the traceback.
+  - Never log passwords, emails or session cookies.
+  - `MEDUSA_LOG_LEVEL=DEBUG` shows the debug records.
+  - Everything the log panel shows is also in the file. The rest of the error model (dialogs, `PlatformError`, boundaries) is TODO P18 steps 2 and 3.
 - **Docstrings** in NumPy style.
 
 ---
@@ -371,4 +377,5 @@ Before touching code:
    - If the change touches start-up, sign-in, apps or anything that talks to a server, repeat it with the network off. Platform must start at once, with no errors, and an app must run and record (TODO principle 7).
    - With the launcher, Task Manager shows one "MEDUSA Platform" entry with the app nested, and no console appears.
 10. **Isolated runs:** set `MEDUSA_HOME` to an empty folder to start with no account and fresh settings, without touching `.runtime\` or your user data.
+    - **When something fails, read the log:** Help → Open log folder (`.runtime\logs\platform.log` in developer mode). Started from a console, Platform prints the same there. `tools/lsl_test_stream.py` streams a test signal when there is no amplifier.
 11. **Tests and lint:** `uv run pytest tests` and `uv run ruff check` (§7). CI runs both when you push; check its result on GitHub.

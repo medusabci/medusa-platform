@@ -1,4 +1,5 @@
 # PYTHON MODULES
+import logging
 import sys, os, json, traceback
 from math import floor
 
@@ -23,6 +24,8 @@ from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui import gui_utils as gu
 from medusa_platform.gui.plots_panel import real_time_plots
 
+logger = logging.getLogger(__name__)
+
 # Load the .ui files
 ui_plot_config_dialog = loadUiType(
     paths.resource('gui/ui_files/plot_config_dialog.ui'))[0]
@@ -44,7 +47,6 @@ class DropToolButton(QToolButton):
             else:
                 event.ignore()
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def dropEvent(self, event):
@@ -52,7 +54,6 @@ class DropToolButton(QToolButton):
             data = json.loads(event.mimeData().text())
             self.delete_plot_frame.emit(data)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
 
@@ -79,14 +80,12 @@ class GridCell(QFrame):
             else:
                 self.plot_frame_uid = None
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def mouseMoveEvent(self, event):
         try:
             pos = event.pos()
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def dragEnterEvent(self, event):
@@ -96,7 +95,6 @@ class GridCell(QFrame):
             else:
                 event.ignore()
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def dropEvent(self, event):
@@ -106,7 +104,6 @@ class GridCell(QFrame):
             drag_data['drop_position'] = [position.x(), position.y()]
             self.drop_signal.emit(drag_data)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
 
@@ -139,7 +136,6 @@ class PlotFrame(QLabel):
                 }
                 self.double_click_signal.emit(data)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def mousePressEvent(self, event):
@@ -150,7 +146,6 @@ class PlotFrame(QLabel):
                     'orig_plot_frame_uid': self.uid,
                 }
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def get_grid_cells(self, cells):
@@ -164,7 +159,6 @@ class PlotFrame(QLabel):
                     grid_cells_uids.append(item.uid)
             return grid_cells_uids
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def mouseMoveEvent(self, event):
@@ -186,7 +180,6 @@ class PlotFrame(QLabel):
                 drag.setHotSpot(event.pos())
                 drag.exec(Qt.MoveAction)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def dragEnterEvent(self, event):
@@ -196,7 +189,6 @@ class PlotFrame(QLabel):
             else:
                 event.ignore()
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def dropEvent(self, event):
@@ -207,7 +199,6 @@ class PlotFrame(QLabel):
             drag_data['drop_position'] = [position.x(), position.y()]
             self.drop_signal.emit(drag_data)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def set_configured(self, background_color):
@@ -216,7 +207,6 @@ class PlotFrame(QLabel):
             gu.modify_property(self, "background-color",
                                       background_color)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def set_non_configured(self, background_color):
@@ -225,7 +215,6 @@ class PlotFrame(QLabel):
             gu.modify_property(self, "background-color",
                                       background_color)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
 
@@ -255,7 +244,6 @@ class QSizeGripPlotFrame(QSizeGrip):
                 }
                 self.init_grip_signal.emit(data)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def mouseReleaseEvent(self, event):
@@ -267,7 +255,6 @@ class QSizeGripPlotFrame(QSizeGrip):
             }
             self.release_grip_signal.emit(data)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def mouseMoveEvent(self, event):
@@ -280,7 +267,6 @@ class QSizeGripPlotFrame(QSizeGrip):
                 }
                 self.move_grip_signal.emit(data)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
 
@@ -302,7 +288,6 @@ class QToolButtonConfigPlotFrame(QToolButton):
             if event.button() == Qt.LeftButton:
                 pass
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
 
@@ -366,7 +351,6 @@ class PlotsTabConfig(components.SerializableComponent):
                                           coordinates=[i, j])
                     grid_uid += 1
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def create_grid_cell(self, grid_cell_uid, coordinates):
@@ -375,7 +359,6 @@ class PlotsTabConfig(components.SerializableComponent):
             self.grid_cells.append(item)
             return item
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def create_plot_frame(self, plot_frame_uid, coordinates, span,
@@ -411,7 +394,6 @@ class PlotsTabConfig(components.SerializableComponent):
             )
             return len(self.plot_frames) - 1
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def check_uid(self, uid):
@@ -421,7 +403,6 @@ class PlotsTabConfig(components.SerializableComponent):
                     return True
             return False
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def get_free_uid(self):
@@ -430,7 +411,6 @@ class PlotsTabConfig(components.SerializableComponent):
                             for plt in self.plot_frames]
             return max(current_uids) + 1
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def set_plot_settings(self, uid, plot_info, signal_settings,
@@ -447,7 +427,6 @@ class PlotsTabConfig(components.SerializableComponent):
                 'lsl_stream_info': lsl_stream_info,
             }
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def get_grid_cell_by_uid(self, grid_cell_uid):
@@ -457,7 +436,6 @@ class PlotsTabConfig(components.SerializableComponent):
                     return index, item
             return None, None
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def get_plot_frame_by_uid(self, plot_frame_uid):
@@ -467,7 +445,6 @@ class PlotsTabConfig(components.SerializableComponent):
                     return index, item
             return None, None
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def delete_plot_frame(self, index):
@@ -475,7 +452,6 @@ class PlotsTabConfig(components.SerializableComponent):
             item = self.plot_frames.pop(index)
             self.plots_settings.pop(item['plot_frame_item'].uid)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def are_all_plots_configured(self):
@@ -485,7 +461,6 @@ class PlotsTabConfig(components.SerializableComponent):
                 check.append(plot_frame['plot_frame_item'].configured)
             return all(check)
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     def to_serializable_obj(self):
@@ -513,7 +488,6 @@ class PlotsTabConfig(components.SerializableComponent):
                     data['plots_settings'][str(plot_key)][key] = value
             return data
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
     @classmethod
@@ -598,7 +572,6 @@ class PlotsTabConfig(components.SerializableComponent):
             self.plot_frames = list()
             self.plots_settings = dict()
         except Exception as e:
-            print('Exception: %s' % str(e))
             raise e
 
 
@@ -820,7 +793,7 @@ class ConfigPlotFrameDialog(QDialog, ui_plot_config_dialog):
             self.exception_handler(e)
 
     def exception_handler(self, ex):
-        traceback.print_exc()
+        logger.exception('Error in the plots configuration')
         dialogs.error_dialog(str(ex), 'Error!')
 
 
@@ -1260,7 +1233,7 @@ class PlotsTabConfigWidget(QWidget):
             self.exception_handler(e)
 
     def exception_handler(self, ex):
-        traceback.print_exc()
+        logger.exception('Error in the plots configuration')
         dialogs.error_dialog(str(ex), 'Error!',
                              theme_colors=self.theme_colors)
 
@@ -1287,7 +1260,7 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
         self.show()
 
     def exception_handler(self, ex):
-        traceback.print_exc()
+        logger.exception('Error in the plots configuration')
         dialogs.error_dialog(str(ex), 'Error!',
                              theme_colors=self.theme_colors)
 

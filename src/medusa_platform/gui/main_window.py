@@ -1,8 +1,7 @@
 # PYTHON MODULES
+import logging
 import multiprocessing as mp
-import traceback
 import webbrowser
-import sys
 
 # EXTERNAL MODULES
 from PySide6.QtCore import QByteArray
@@ -10,7 +9,7 @@ from PySide6.QtGui import *
 
 # MEDUSA
 from medusa_platform import resources, exceptions, app_manager
-from medusa_platform import constants, system
+from medusa_platform import constants, logs, system
 from medusa_platform import api_client
 from medusa_platform import updates_manager
 from medusa_platform import paths
@@ -26,6 +25,8 @@ from medusa_platform.gui.log_panel import log_panel
 from medusa_platform.gui.studies_panel import studies_panel
 from medusa_platform.gui.user_profile import user_profile
 from medusa_platform.gui.qt_widgets.dialogs import *
+
+logger = logging.getLogger(__name__)
 
 # Load the .ui file
 gui_main_user_interface = loadUiType(
@@ -550,6 +551,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.open_help_tutorials)
         self.menuAction_help_forum.triggered.connect(self.open_help_forum)
         self.menuAction_help_bugs.triggered.connect(self.open_help_bugs)
+        self.menuAction_help_log_folder.triggered.connect(
+            self.open_log_folder)
         self.menuAction_help_updates.triggered.connect(self.open_help_updates)
         self.menuAction_help_about.triggered.connect(self.open_help_about)
 
@@ -771,6 +774,12 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             'https://github.com/medusabci/medusa-platform/issues/')
 
     @exceptions.error_handler(scope='general')
+    def open_log_folder(self, checked=None):
+        """Opens the folder with platform.log, the file to send when asking
+        for help (logs.py)."""
+        system.open_folder(gu.existing_folder(paths.logs_dir()))
+
+    @exceptions.error_handler(scope='general')
     def open_help_updates(self, checked=None):
         check, exclude_prereleases = \
             self.updates_manager.show_check_for_updates_dialog()
@@ -971,15 +980,15 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.apps_panel_widget.reset_tool_bar_app_buttons()
             self.on_run_state_changed(constants.RUN_STATE_READY)
             self.set_status('Ready')
-            print('[GUiMain.on_app_state_changed]: APP_STATE_OFF')
+            logger.debug('App state: APP_STATE_OFF')
         elif app_state_value == constants.APP_STATE_POWERING_ON:
             self.app_state.value = app_state_value
             self.set_status('Powering on...')
-            print('[GUiMain.on_app_state_changed]: APP_STATE_POWERING_ON')
+            logger.debug('App state: APP_STATE_POWERING_ON')
         elif app_state_value == constants.APP_STATE_POWERING_OFF:
             self.app_state.value = app_state_value
             self.set_status('Powering off...')
-            print('[GUiMain.on_app_state_changed]: APP_STATE_POWERING_OFF')
+            logger.debug('App state: APP_STATE_POWERING_OFF')
         elif app_state_value == constants.APP_STATE_ON:
             if app_state_value == constants.APP_STATE_POWERING_ON:
                 ex = ValueError('Impossible state transition from APP_STATE_ON '
@@ -987,7 +996,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                 raise exceptions.MedusaException(ex)
             self.app_state.value = app_state_value
             self.set_status('Running')
-            print('[GUiMain.on_app_state_changed]: APP_STATE_ON')
+            logger.debug('App state: APP_STATE_ON')
         else:
             raise ValueError('Unknown app state: %s' %
                              str(self.app_state.value))
@@ -999,19 +1008,19 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         """
         if run_state_value == constants.RUN_STATE_READY:
             self.run_state.value = run_state_value
-            print('[GUiMain.on_run_state_changed]: RUN_STATE_READY')
+            logger.debug('Run state: RUN_STATE_READY')
         elif run_state_value == constants.RUN_STATE_RUNNING:
             self.run_state.value = run_state_value
-            print('[GUiMain.on_run_state_changed]: RUN_STATE_RUNNING')
+            logger.debug('Run state: RUN_STATE_RUNNING')
         elif run_state_value == constants.RUN_STATE_PAUSED:
             self.run_state.value = run_state_value
-            print('[GUiMain.on_run_state_changed]: RUN_STATE_PAUSED')
+            logger.debug('Run state: RUN_STATE_PAUSED')
         elif run_state_value == constants.RUN_STATE_STOP:
             self.run_state.value = run_state_value
-            print('[GUiMain.on_run_state_changed]: RUN_STATE_STOP')
+            logger.debug('Run state: RUN_STATE_STOP')
         elif run_state_value == constants.RUN_STATE_FINISHED:
             self.run_state.value = run_state_value
-            print('[GUiMain.on_run_state_changed]: RUN_STATE_FINISHED')
+            logger.debug('Run state: RUN_STATE_FINISHED')
         else:
             raise ValueError('Unknown app state: %s' %
                              str(self.app_state.value))
@@ -1019,6 +1028,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     @exceptions.error_handler(scope='general')
     def print_log(self, msg, style=None, mode='append'):
         """ Prints in the application log."""
+        # Everything the log panel shows is also in the log file
+        logs.panel_line(msg, style, mode)
         # hasattr is needed because if an exception occurs before
         # log_panel_widget is initialized, the program enters an infinite
         # loop because of exception handling
@@ -1048,20 +1059,13 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                             'be avoided!',
                     scope='general',
                     origin='GuiMain.handle_exception')
-            # Print exception in stderr
-            print('\nMEDUSA exception report:', file=sys.stderr)
-            print('\tException in function %s' % ex.origin, file=sys.stderr)
-            print('\tProcess: %s' % ex.process, file=sys.stderr)
-            print('\tThread: %s' % ex.thread, file=sys.stderr)
-            print('\tUID: %s' % ex.uid, file=sys.stderr)
-            print('\tImportance: %s' % ex.importance, file=sys.stderr)
-            print('\tCustom message: %s' % ex.msg, file=sys.stderr)
-            print('\tScope: %s' % ex.scope, file=sys.stderr)
-            print('\tException type: %s' % ex.exception_type.__name__,
-                  file=sys.stderr)
-            print('\tException msg: %s\n' % ex.exception_msg, file=sys.stderr)
-            print('\tException handled: %s\n' % ex.handled, file=sys.stderr)
-            print(ex.traceback, file=sys.stderr)
+            # The full report, for the log file
+            logger.error(
+                'Exception in %s: %s: %s [process %s, thread %s, uid %s, '
+                'importance %s, scope %s, custom message %s, handled %s]\n%s',
+                ex.origin, ex.exception_type.__name__, ex.exception_msg,
+                ex.process, ex.thread, ex.uid, ex.importance, ex.scope,
+                ex.msg, ex.handled, ex.traceback)
             # Print exception in log panel
             if mode == 'log':
                 self.print_log(ex.get_msg(verbose=True), style='error')
@@ -1087,7 +1091,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                     self.apps_panel_widget.terminate_app_process(kill=True)
                     self.reset()
         except Exception as e:
-            traceback.print_exc()
+            logger.exception('handle_exception failed')
             self.print_log(str(e), style='error')
 
     @exceptions.error_handler(scope='general')
@@ -1259,6 +1263,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                             resources.MedusaInterface.INFO_LOG:
                         mode = info['mode'] if 'mode' in info else 'append'
                         self.msg_signal.emit(info['info'], info['style'], mode)
+                    elif info['info_type'] == logs.INFO_LOG_RECORD:
+                        logs.handle_child_record(info['info'])
                     elif info['info_type'] == \
                             resources.MedusaInterface.INFO_EXCEPTION:
                         mode = info['mode'] if 'mode' in info else 'log'
