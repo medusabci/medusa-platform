@@ -66,6 +66,8 @@ medusa-platform/
 │   │   ├── system.py             ← the only OS-specific code (AppUserModelID,
 │   │   │                           child processes, opening folders)
 │   │   ├── logs.py               ← the log file, for every process (TODO P18)
+│   │   ├── errors.py             ← how errors are reported: PlatformError,
+│   │   │                           report(), when a dialog opens (TODO P18)
 │   │   ├── config_store.py       ← versioned config files (read / load / save)
 │   │   ├── constants.py
 │   │   ├── exceptions.py
@@ -280,7 +282,16 @@ The `.zip` format is not versioned or documented (see TODO P3).
   - Levels: `info` for what Platform does (a connection opened, a run started), `debug` for detail someone asks for (each TCP message), `warning` and `error` for problems, and `logger.exception(…)` inside an `except` to keep the traceback.
   - Never log passwords, emails or session cookies.
   - `MEDUSA_LOG_LEVEL=DEBUG` shows the debug records.
-  - Everything the log panel shows is also in the file. The rest of the error model (dialogs, `PlatformError`, boundaries) is TODO P18 steps 2 and 3.
+  - Everything the log panel shows is also in the file.
+- **Errors: raise them, and report them in one way** (`errors.py`, TODO P18).
+  - For a problem the user can fix, raise an `errors.PlatformError` whose message says what happened and what to do ("Select an app first."). `api_client.WebError` and the LSL and settings errors are `PlatformError`s. Anything else is an unexpected error: let it rise.
+  - Don't catch exceptions to report them: catch only to recover or clean up. Where an error is caught on purpose, call `errors.report(error, doing='starting the app', stopped=errors.APP)`.
+  - `report()` writes the error to the log and shows it **depending on the thread where it happened**: the GUI thread runs what the user does, so its errors open a dialog; errors in a worker thread or the app's process get a line in the log panel. An error that stopped the app opens a dialog, and one that stopped the plots too, except during a run. Every error also gets a log panel line.
+  - The same error again updates its log panel line ("… (x57)") instead of adding one. An unexpected error opens its dialog only the first time; a hint the user causes again is shown again. The log file records the 1st, 10th, 100th… time.
+  - **Work the user waits for that runs in a worker thread goes through `gui/background.run`**, so that its error comes back to the GUI thread and gets its dialog.
+  - Exceptions nobody catches, in a Qt slot, a timer or a thread, are reported too (`errors.catch_uncaught()`), and Platform goes on.
+  - Errors cross processes as an `errors.Report`, plain text, never as exception objects. The main window shows the reports of every process (`GuiMainClass.show_error`), and notices an app process that dies without one (`watch_app`).
+  - **Still in the code until P18 step 3:** the `@exceptions.error_handler` decorator, `MedusaException` and the `handle_exception` methods. Don't add new ones: the main window passes what they catch to `errors.py`.
 - **Docstrings** in NumPy style.
 
 ---

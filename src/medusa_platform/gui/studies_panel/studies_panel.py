@@ -13,7 +13,7 @@ from PySide6.QtGui import *
 # MEDUSA MODULES
 from medusa_platform.gui import gui_utils as gu
 from medusa_platform.gui.qt_widgets import dialogs
-from medusa_platform import constants, exceptions, system
+from medusa_platform import constants, errors, exceptions, system
 from medusa_platform import paths
 from medusa_platform import config_store
 
@@ -68,7 +68,6 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         #         origin='studies_panel/studies_panel/handle_exception')
         # # Notify exception to gui main
         self.medusa_interface.error(ex)
-        dialogs.error_dialog(str(ex), 'Error')
 
     @exceptions.error_handler(scope='studies')
     def set_undocked(self, undocked):
@@ -228,9 +227,11 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
     def on_create_element(self, checked=None):
         # Check errors
         if 'root_path' not in self.studies_panel_config:
-            raise ValueError('Please, set the root path first')
+            raise errors.PlatformError('Set the studies folder first.')
         if self.selected_item_tree is None:
-            raise ValueError('Select the root element!')
+            raise errors.PlatformError(
+                'Select an element of the tree first: the new one is '
+                'created inside it.')
         # The element to create is one logical level below the current
         # selection
         if len(self.selected_item_tree) == 0:
@@ -240,7 +241,9 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         elif len(self.selected_item_tree) == 2:
             element_to_create = 'session'
         else:
-            raise ValueError('Study management dos not support more levels!')
+            raise errors.PlatformError(
+                'Nothing can be created inside a session: studies have '
+                'three levels (project, subject and session).')
         dialog = CreateElementDialog(element_to_create,
                                      self.selected_item_tree,
                                      self.studies_panel_config['root_path'])
@@ -282,7 +285,8 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         if os.path.exists(element_path):
             system.open_folder(element_path)
         else:
-            raise ValueError('The folder %s does not exist!' % element_path)
+            raise errors.PlatformError(
+                'The folder %s no longer exists.' % element_path)
 
     @exceptions.error_handler(scope='studies')
     def on_item_selected(self, selected_item, deselected_item):

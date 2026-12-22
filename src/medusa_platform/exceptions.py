@@ -3,6 +3,8 @@ import traceback, functools
 import threading, multiprocessing
 import warnings
 
+from medusa_platform import errors
+
 logger = logging.getLogger(__name__)
 
 
@@ -235,7 +237,7 @@ class MedusaException(Exception):
         self.handled = handled
 
 
-class LSLStreamNotFound(Exception):
+class LSLStreamNotFound(errors.PlatformError):
 
     """Raise to indicate that there is no LSL stream that meet the search
     criteria
@@ -267,7 +269,7 @@ class LSLStreamNotFound(Exception):
         super().__init__(msg)
 
 
-class UnspecificLSLStreamInfo(Exception):
+class UnspecificLSLStreamInfo(errors.PlatformError):
 
     """Raise to indicate that there is more than one LSL stream that meet the
     search criteria
@@ -295,7 +297,7 @@ class UnspecificLSLStreamInfo(Exception):
         super().__init__(msg)
 
 
-class NoLSLStreamsAvailable(Exception):
+class NoLSLStreamsAvailable(errors.PlatformError):
 
     """Raise to indicate that there are no LSL streams available in this moment
     """
@@ -316,7 +318,7 @@ class NoLSLStreamsAvailable(Exception):
                   'before this action.'
         super().__init__(msg)
 
-class LSLStreamTimeout(Exception):
+class LSLStreamTimeout(errors.PlatformError):
 
     """Raise to indicate that LSL timeout was triggered while receiving data
     """
@@ -336,7 +338,7 @@ class LSLStreamTimeout(Exception):
         super().__init__(msg)
 
 
-class IncorrectLSLConfig(Exception):
+class IncorrectLSLConfig(errors.PlatformError):
 
     """Raise to indicate that the current LSL config is invalid for an app or
     process
@@ -357,7 +359,7 @@ class IncorrectLSLConfig(Exception):
         super().__init__(msg)
 
 
-class IncorrectSettingsConfig(Exception):
+class IncorrectSettingsConfig(errors.PlatformError):
 
     """Raise to indicate that the current settings config is invalid for an app or
     process
@@ -376,16 +378,18 @@ class IncorrectSettingsConfig(Exception):
         super().__init__(msg)
 
 
-class RealTimeComputationOverload(Exception):
+class RealTimeComputationOverload(errors.PlatformError):
 
     """Raise this exception when a program cannot get or process real time data
     with enough speed"""
 
     def __init__(self, msg=None):
+        if msg is None:
+            msg = 'This computer cannot process the signals fast enough.'
         super().__init__(msg)
 
 
-class IncorrectAppVersionTarget(Exception):
+class IncorrectAppVersionTarget(errors.PlatformError):
 
     """Raise this exception when an app has different target version of the
     current version of the platform"""

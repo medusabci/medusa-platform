@@ -8,10 +8,12 @@ package's __main__ in its children. Process-wide setup is in __init__.py.
 import logging
 import sys
 
-from medusa_platform import logs
+from medusa_platform import errors, logs
 
-# First of all: whatever fails from here on is in the log (logs.py)
+# First of all: whatever fails from here on is in the log (logs.py), and an
+# exception nobody catches is reported (errors.py)
 logs.configure()
+errors.catch_uncaught()
 
 from PySide6.QtWidgets import QApplication
 
@@ -28,8 +30,9 @@ def sign_in(accounts_manager):
     """Shows the login dialog. Returns False if it is closed without
     logging in."""
     login_dialog = login.LoginDialog(accounts_manager)
+    # TODO P18 step 3: the dialog's error_signal goes with the decorator
     login_dialog.error_signal.connect(
-        lambda ex: dialogs.error_dialog(str(ex), 'Error'))
+        lambda ex: errors.report(ex.exception, doing='signing in'))
     login_dialog.exec()
     return login_dialog.success
 
@@ -56,7 +59,13 @@ def main():
         logger.info('Signed in as %s%s', accounts_manager.account,
                     ', without internet'
                     if accounts_manager.signed_in_offline else '')
-        main_window = GuiMainClass(accounts_manager)
+        try:
+            main_window = GuiMainClass(accounts_manager)
+        except Exception as error:
+            # The window that would show it doesn't exist: show it here
+            errors.use_queue(None)
+            errors.report(error, doing='starting MEDUSA Platform')
+            return 1
         logger.info('Main window open')
         exit_code = application.exec()
         logger.info('Main window closed')

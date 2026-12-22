@@ -13,7 +13,7 @@ from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui.qt_widgets.notifications import NotificationStack
 from medusa_platform.acquisition import lsl_utils
 from medusa.meeg import meeg_montages
-from medusa_platform import exceptions
+from medusa_platform import errors, exceptions
 from medusa_platform import constants
 from medusa_platform import paths
 from medusa_platform import config_store
@@ -325,8 +325,7 @@ class LSLConfigDialog(QtWidgets.QDialog, ui_main_dialog):
             self.handle_exception(e)
 
     def handle_exception(self, ex):
-        logger.exception('Error in the LSL configuration')
-        dialogs.error_dialog(str(ex), ex.__class__.__name__, self.theme_colors)
+        errors.report(ex, doing='configuring the LSL streams')
 
 
 class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
@@ -780,6 +779,5 @@ class EditStreamDialog(QtWidgets.QDialog, ui_stream_config_dialog):
         super().reject()
 
     def handle_exception(self, ex):
-        logger.exception('Error in the LSL configuration')
-        dialogs.error_dialog(str(ex), ex.__class__.__name__, self.theme_colors)
+        errors.report(ex, doing='configuring the LSL streams')
 

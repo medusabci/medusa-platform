@@ -5,7 +5,8 @@ import os, time
 # External imports
 from PySide6.QtUiTools import loadUiType
 from PySide6.QtCore import Signal, Qt, QThread
-from PySide6.QtGui import QIcon, QTextCursor, QPixmap, QFont
+from PySide6.QtGui import (QIcon, QTextCursor, QPixmap, QFont,
+                           QFontDatabase)
 from PySide6.QtWidgets import *
 
 from medusa_platform import constants
@@ -114,40 +115,125 @@ def info_dialog(message, title, theme_colors=None):
 
 
 def error_dialog(message, title, theme_colors=None, details=None,
-                 action=None):
-    """ Shows an error dialog with an 'Ok' button that displays the input
-    message.
+                 action=None, warning=False):
+    """ Shows an error in an ErrorDialog and waits until it is closed.
 
     :param message: string
         Message to display: what happened and what to do
     :param title: string
         Window title
     :param details: string
-        Technical details (e.g. api_client.WebError.details), shown under
-        Qt's "Show Details..." button
+        Technical details (a traceback, api_client.WebError.details), in a
+        box that "Show details" opens
     :param action: string
         Label of a button that does something about the error, shown with
-        'Cancel' instead of 'Ok'. The dialog then returns True if it was
-        clicked.
+        'Close' instead of 'OK'
+    :param warning: bool
+        True for a problem the user can fix (errors.PlatformError): it gets
+        a warning icon instead of the error one.
+    :return: bool
+        True if the action button was clicked.
     """
-    msg = QMessageBox()
-    msg.setIcon(QMessageBox.Critical)
-    msg.setText(message)
-    msg.setWindowTitle(title)
-    if details:
-        msg.setDetailedText(details)
-    msg.setWindowIcon(QIcon(paths.resource('gui/images/medusa_task_icon.png')))
-    msg.setWindowFlags(msg.windowFlags() | Qt.WindowStaysOnTopHint)
-    theme_colors = gui_utils.get_theme_colors('dark') if \
-        theme_colors is None else theme_colors
-    stl = gui_utils.set_css_and_theme(msg, theme_colors)
-    if action is None:
-        msg.setStandardButtons(QMessageBox.Ok)
-        return msg.exec_()
-    action_button = msg.addButton(action, QMessageBox.AcceptRole)
-    msg.addButton(QMessageBox.Cancel)
-    msg.exec_()
-    return msg.clickedButton() is action_button
+    dialog = ErrorDialog(message, title, theme_colors, details, action,
+                         warning)
+    dialog.exec()
+    return dialog.action_clicked
+
+
+class ErrorDialog(QDialog):
+    """An error for the user: an icon, the message, and the technical
+    details in a box that opens on demand. It can be resized, so that a long
+    traceback can be read, and its text can be selected and copied."""
+
+    def __init__(self, message, title, theme_colors=None, details=None,
+                 action=None, warning=False):
+        super().__init__()
+        self.message = message
+        self.details = details
+        self.action_clicked = False
+        theme_colors = gui_utils.get_theme_colors('dark') if \
+            theme_colors is None else theme_colors
+        gui_utils.set_css_and_theme(self, theme_colors)
+        self.setWindowIcon(QIcon(
+            paths.resource('gui/images/medusa_task_icon.png')))
+        self.setWindowTitle(title)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
+        self.setSizeGripEnabled(True)
+
+        # The icon and the message
+        icon = QLabel()
+        icon.setPixmap(self.style().standardIcon(
+            QStyle.SP_MessageBoxWarning if warning
+            else QStyle.SP_MessageBoxCritical).pixmap(40, 40))
+        icon.setAlignment(Qt.AlignTop)
+        text = QLabel(message)
+        # Plain text: an exception's message is not HTML
+        text.setTextFormat(Qt.PlainText)
+        text.setWordWrap(True)
+        text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        text.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        text.setMinimumWidth(420)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        top.addWidget(icon)
+        top.addWidget(text, 1)
+
+        # The details, closed at first
+        self.details_box = QPlainTextEdit(details or '')
+        self.details_box.setReadOnly(True)
+        self.details_box.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.details_box.setFont(
+            QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.details_box.setMinimumHeight(160)
+        self.details_box.hide()
+
+        # The buttons: about the details on the left, to close on the right
+        buttons = QHBoxLayout()
+        if details:
+            self.details_button = QPushButton('Show details')
+            self.details_button.clicked.connect(self.toggle_details)
+            buttons.addWidget(self.details_button)
+            self.copy_button = QPushButton('Copy')
+            self.copy_button.setToolTip(
+                'Copy the message and the details, to send them')
+            self.copy_button.clicked.connect(self.copy)
+            buttons.addWidget(self.copy_button)
+        buttons.addStretch(1)
+        if action is not None:
+            action_button = QPushButton(action)
+            action_button.clicked.connect(self.on_action)
+            buttons.addWidget(action_button)
+        close_button = QPushButton('OK' if action is None else 'Close')
+        close_button.setDefault(True)
+        close_button.clicked.connect(self.accept)
+        buttons.addWidget(close_button)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 16)
+        layout.setSpacing(16)
+        layout.addLayout(top)
+        layout.addWidget(self.details_box, 1)
+        layout.addLayout(buttons)
+
+    def toggle_details(self):
+        show = self.details_box.isHidden()
+        self.details_box.setVisible(show)
+        self.details_button.setText('Hide details' if show
+                                    else 'Show details')
+        if show:
+            # Room for a traceback; the user can resize it further
+            self.resize(max(self.width(), 780), max(self.height(), 460))
+        else:
+            self.adjustSize()
+
+    def copy(self):
+        QApplication.clipboard().setText(
+            '%s\n\n%s' % (self.message, self.details))
+        self.copy_button.setText('Copied')
+
+    def on_action(self):
+        self.action_clicked = True
+        self.accept()
 
 
 def warning_dialog(message, title, theme_colors=None):

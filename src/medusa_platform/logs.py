@@ -8,8 +8,8 @@
   writes the file.
 
 Everything that used to go to a console that may not be there ends up in the
-log too: uncaught exceptions, Qt's messages, Python warnings, and hard
-crashes (crash.log, next to platform.log).
+log too: Qt's messages, Python warnings, and hard crashes (crash.log, next to
+platform.log). errors.py reports the exceptions nobody caught.
 
 To log, a module uses the standard library:
 
@@ -26,7 +26,6 @@ import logging.handlers
 import os
 import platform
 import sys
-import threading
 
 from medusa_platform import constants, paths
 
@@ -118,8 +117,6 @@ def _catch_everything():
     global _crash_file
     for library in QUIET_LIBRARIES:
         logging.getLogger(library).setLevel(logging.WARNING)
-    sys.excepthook = _log_uncaught
-    threading.excepthook = _log_uncaught_in_thread
     logging.captureWarnings(True)
     # Imported here: Qt is only needed once a process logs
     from PySide6.QtCore import qInstallMessageHandler
@@ -130,23 +127,6 @@ def _catch_everything():
     folder.mkdir(parents=True, exist_ok=True)
     _crash_file = open(folder / CRASH_FILE, 'a', encoding='utf-8')
     faulthandler.enable(_crash_file)
-
-
-def _log_uncaught(exc_type, exc, traceback):
-    if issubclass(exc_type, KeyboardInterrupt):
-        sys.__excepthook__(exc_type, exc, traceback)
-        return
-    logger.critical('Uncaught exception',
-                    exc_info=(exc_type, exc, traceback))
-
-
-def _log_uncaught_in_thread(args):
-    if args.exc_type is SystemExit:
-        return
-    name = args.thread.name if args.thread is not None else 'unknown'
-    logger.critical('Uncaught exception in thread %s', name,
-                    exc_info=(args.exc_type, args.exc_value,
-                              args.exc_traceback))
 
 
 def _log_qt_message(mode, context, message):

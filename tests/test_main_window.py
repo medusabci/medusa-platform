@@ -2,13 +2,13 @@
 account, with no internet, and closes saving its config. It never waits for
 the network.
 
-Panels catch their own errors (exceptions.error_handler) and only log them,
-so a broken panel does not crash Platform. The tests record every error the
-window reports, and fail on any.
+The window is also where every error ends up (errors.py): the tests record
+what it shows the user, and the first two fail on any.
 """
 
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QApplication, QDialog
@@ -16,8 +16,10 @@ from PySide6.QtWidgets import QApplication, QDialog
 from medusa_platform import api_client
 from medusa_platform import config_store
 from medusa_platform import constants
+from medusa_platform import errors
 from medusa_platform.accounts_manager import AccountsManager
 from medusa_platform.gui import main_window
+from medusa_platform.gui.qt_widgets import dialogs
 
 DRAINED = '#test: interface queue drained#'
 # The requests Platform makes on its own at start
@@ -26,25 +28,37 @@ CHECKS_AT_START = ('on_platform_versions', 'on_app_versions')
 
 @pytest.fixture
 def reported(monkeypatch):
-    """Records what the main window reports instead of showing it."""
+    """Records what the main window shows the user, instead of showing it:
+    the errors that reach it, the lines of its log panel and its dialogs."""
     reported = {'errors': [], 'logs': [], 'dialogs': []}
+    show_error = main_window.GuiMainClass.show_error
 
-    def handle_exception(self, ex, mode='log'):
-        reported['errors'].append(ex)
+    def record_error(self, error_report):
+        reported['errors'].append(error_report)
+        show_error(self, error_report)
 
-    def print_log(self, msg, style=None, mode='append'):
-        reported['logs'].append(msg)
+    def print_in_panel(self, msg, style=None, mode='append'):
+        if mode == 'replace' and reported['logs']:
+            reported['logs'][-1] = msg
+        else:
+            reported['logs'].append(msg)
+
+    def error_dialog(message, title, **kwargs):
+        reported['dialogs'].append(message)
 
     def exec_dialog(self):
         # A modal dialog would block the test forever
         reported['dialogs'].append(self.windowTitle())
         return 0
 
-    monkeypatch.setattr(main_window.GuiMainClass, 'handle_exception',
-                        handle_exception)
-    monkeypatch.setattr(main_window.GuiMainClass, 'print_log', print_log)
+    monkeypatch.setattr(main_window.GuiMainClass, 'show_error', record_error)
+    monkeypatch.setattr(main_window.GuiMainClass, 'print_in_panel',
+                        print_in_panel)
+    monkeypatch.setattr(dialogs, 'error_dialog', error_dialog)
     monkeypatch.setattr(QDialog, 'exec', exec_dialog)
     monkeypatch.setattr(QDialog, 'exec_', exec_dialog)
+    # No error of another test counts as a repeat of this one's
+    errors._counts.clear()
     return reported
 
 
@@ -84,10 +98,9 @@ def signed_in(medusabci):
     return accounts
 
 
-def describe(errors):
-    return '\n\n'.join(
-        f'{getattr(ex, "origin", "?")}: {getattr(ex, "traceback", ex)}'
-        for ex in errors)
+def describe(error_reports):
+    return '\n\n'.join(f'{report.message}\n{report.details}'
+                       for report in error_reports)
 
 
 def test_main_window_starts_and_closes(qapp, reported, answered, medusabci):
@@ -143,3 +156,124 @@ def test_the_window_never_waits_for_the_network(qapp, reported, answered,
     assert not reported['errors'], describe(reported['errors'])
     assert not reported['dialogs'], reported['dialogs']
     assert not any('Couldn' in str(log) for log in reported['logs'])
+
+
+def fail_in_worker(message):
+    """An error in a worker thread, as in the LSL or plot workers."""
+    def fail():
+        try:
+            raise RuntimeError(message)
+        except RuntimeError as error:
+            errors.report(error, doing='reading the signal')
+    thread = threading.Thread(target=fail)
+    thread.start()
+    thread.join()
+
+
+def fail_in_gui_thread(message):
+    """An error in the GUI thread, as when the user clicks a button."""
+    try:
+        raise RuntimeError(message)
+    except RuntimeError as error:
+        errors.report(error)
+
+
+def test_where_an_error_happens_decides_where_it_shows(qapp, reported,
+                                                       medusabci):
+    window = main_window.GuiMainClass(signed_in(medusabci))
+
+    # A worker thread: a line in the log panel, no dialog
+    fail_in_worker('the amplifier vanished')
+    wait_until(lambda: reported['errors'], 'the error did not arrive')
+    assert not reported['dialogs']
+    assert any('Something went wrong while reading the signal.' in log
+               for log in reported['logs'])
+    assert 'Traceback' in reported['errors'][0].details
+
+    # The GUI thread: a dialog too
+    fail_in_gui_thread('the button failed')
+    wait_until(lambda: len(reported['errors']) == 2,
+               'the error did not arrive')
+    window.close()
+    assert len(reported['dialogs']) == 1
+    assert 'the button failed' in reported['dialogs'][0]
+
+
+def test_the_same_error_again_updates_its_line(qapp, reported, medusabci):
+    window = main_window.GuiMainClass(signed_in(medusabci))
+    for _ in range(3):
+        fail_in_worker('no signal from EEG')
+    wait_until(lambda: len(reported['errors']) == 3,
+               'the errors did not arrive')
+    window.close()
+    lines = [log for log in reported['logs'] if 'no signal from EEG' in log]
+    assert len(lines) == 1
+    assert lines[0].endswith('(x3)')
+
+
+def test_a_run_is_interrupted_only_by_the_user_or_the_app(qapp, reported,
+                                                          medusabci):
+    window = main_window.GuiMainClass(signed_in(medusabci))
+    window.run_state.value = constants.RUN_STATE_RUNNING
+    window.watch_app()
+
+    # Platform's own problems: the log panel, as they happen
+    fail_in_worker('a plot could not be drawn')
+    wait_until(lambda: reported['errors'], 'the error did not arrive')
+    assert not reported['dialogs']
+    assert any('a plot could not be drawn' in log for log in reported['logs'])
+
+    # Something the experimenter does in Platform: a dialog
+    fail_in_gui_thread('stop failed')
+    wait_until(lambda: len(reported['errors']) == 2,
+               'the error did not arrive')
+    assert len(reported['dialogs']) == 1
+
+    # When the run ends, one more line sums up what only went to the panel
+    window.run_state.value = constants.RUN_STATE_FINISHED
+    window.watch_app()
+    window.close()
+    assert '1 problem during this run, see above.' in reported['logs']
+
+
+def test_an_app_that_dies_is_noticed(qapp, reported, medusabci):
+    window = main_window.GuiMainClass(signed_in(medusabci))
+    # As after a crash, or after ending it from Task Manager
+    window.app_state.value = constants.APP_STATE_ON
+    window.apps_panel_widget.app_process = SimpleNamespace(
+        is_alive=lambda: False, exitcode=1)
+
+    window.watch_app()
+    wait_until(lambda: reported['errors'], 'the dead app was not reported')
+    state = window.app_state.value
+    window.close()
+
+    assert any('The app has stopped.' in dialog and 'exit code 1' in dialog
+               for dialog in reported['dialogs'])
+    assert state == constants.APP_STATE_OFF
+    assert window.apps_panel_widget.app_process is None
+
+
+def test_an_error_is_shown_once_every_time(qapp, reported, medusabci):
+    """A panel has one route to report an error: with two (its own dialog
+    and the main window's), the user got two dialogs for one mistake. And
+    making the same mistake again shows it again."""
+    hint = ('Select an element of the tree first: the new one is created '
+            'inside it.')
+    window = main_window.GuiMainClass(signed_in(medusabci))
+    window.change_study_mode()
+
+    # A hint: creating a study element with nothing selected in the tree
+    window.studies_panel_widget.on_create_element()
+    wait_until(lambda: reported['errors'], 'the hint did not arrive')
+    wait_for_queue(window, reported)
+    assert reported['dialogs'] == [hint]
+    assert reported['errors'][0].expected
+
+    # The user closes the dialog and tries again, at once
+    window.studies_panel_widget.on_create_element()
+    wait_until(lambda: len(reported['errors']) == 2,
+               'the second time, nothing happened')
+    wait_for_queue(window, reported)
+    window.close()
+    assert reported['dialogs'] == [hint, hint]

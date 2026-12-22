@@ -21,9 +21,10 @@ def test_everything_reaches_the_log_file():
     # A record of the main process, and a line of the log panel
     assert 'from the main process' in log
     assert 'shown in the log panel' in log
-    # An exception nobody caught, with its traceback
-    assert 'Uncaught exception in thread worker' in log
+    # An exception nobody caught (errors.py), with its traceback
+    assert 'Something went wrong.' in log
     assert 'RuntimeError: uncaught in a thread' in log
+    assert 'in fail_in_thread' in log
     # A child process (an app) writes through the main process
     assert 'AppProcess' in log
     assert 'from the child process' in log

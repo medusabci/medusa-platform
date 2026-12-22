@@ -18,7 +18,7 @@ from PySide6.QtWidgets import *
 from PySide6.QtCore import *
 from PySide6.QtGui import *
 # MEDUSA MODULES
-from medusa_platform import api_client
+from medusa_platform import api_client, errors
 from medusa_platform import resources
 from medusa_platform.gui import background
 from medusa_platform.gui import gui_utils as gu
@@ -319,7 +319,7 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         # Check app selected
         current_app_key = self.apps_panel_grid_widget.get_selected_app()
         if current_app_key is None:
-            raise ValueError('Select an app to start!')
+            raise errors.PlatformError('Select an app first.')
         # Start app
         if self.app_state.value is constants.APP_STATE_OFF:
             # Get selected app modules
@@ -646,7 +646,9 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             # Check session format
             self.toolButton_session_config.setDisabled(False)
             if not isinstance(self.session_config, dict):
-                raise ValueError('Invalid session. Please, configure it')
+                raise errors.PlatformError(
+                    "That file isn't a session plan. Configure the "
+                    "session and save it again.")
             self.toolButton_session_play.setDisabled(False)
 
     @exceptions.error_handler(scope='app')

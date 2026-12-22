@@ -15,7 +15,7 @@ from medusa.analysis.time_plot.time_plot import curr_dir
 from medusa.settings_schema import *
 
 from medusa_platform.acquisition import lsl_utils
-from medusa_platform import exceptions, constants
+from medusa_platform import errors, exceptions, constants
 from medusa_platform import paths
 from medusa_platform import config_store
 
@@ -793,8 +793,7 @@ class ConfigPlotFrameDialog(QDialog, ui_plot_config_dialog):
             self.exception_handler(e)
 
     def exception_handler(self, ex):
-        logger.exception('Error in the plots configuration')
-        dialogs.error_dialog(str(ex), 'Error!')
+        errors.report(ex, doing='configuring the plots')
 
 
 class PlotsTabConfigWidget(QWidget):
@@ -1233,9 +1232,7 @@ class PlotsTabConfigWidget(QWidget):
             self.exception_handler(e)
 
     def exception_handler(self, ex):
-        logger.exception('Error in the plots configuration')
-        dialogs.error_dialog(str(ex), 'Error!',
-                             theme_colors=self.theme_colors)
+        errors.report(ex, doing='configuring the plots')
 
 class PlotsPanelConfigDialog(dialogs.MedusaDialog):
 
@@ -1260,9 +1257,7 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
         self.show()
 
     def exception_handler(self, ex):
-        logger.exception('Error in the plots configuration')
-        dialogs.error_dialog(str(ex), 'Error!',
-                             theme_colors=self.theme_colors)
+        errors.report(ex, doing='configuring the plots')
 
     def create_layout(self):
         # Main layout
@@ -1381,7 +1376,9 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
         try:
             check = self.config.are_all_tabs_configured()
             if not check:
-                raise ValueError('All plots must be configured!')
+                raise errors.PlatformError(
+                    'Configure every plot before saving, or remove the '
+                    'empty ones.')
             config_store.save(self.plots_config_file_path,
                               {'tabs': self.get_config()},
                               constants.PLOTS_CONFIG_VERSION)

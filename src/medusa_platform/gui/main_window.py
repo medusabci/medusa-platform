@@ -4,12 +4,12 @@ import multiprocessing as mp
 import webbrowser
 
 # EXTERNAL MODULES
-from PySide6.QtCore import QByteArray
+from PySide6.QtCore import QByteArray, QTimer
 from PySide6.QtGui import *
 
 # MEDUSA
 from medusa_platform import resources, exceptions, app_manager
-from medusa_platform import constants, logs, system
+from medusa_platform import constants, errors, logs, system
 from medusa_platform import api_client
 from medusa_platform import updates_manager
 from medusa_platform import paths
@@ -24,6 +24,7 @@ from medusa_platform.gui.apps_panel import apps_panel
 from medusa_platform.gui.log_panel import log_panel
 from medusa_platform.gui.studies_panel import studies_panel
 from medusa_platform.gui.user_profile import user_profile
+from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui.qt_widgets.dialogs import *
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,11 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.run_state = mp.Value('i', constants.RUN_STATE_READY)
 
         # # Medusa interface
+        # Errors (errors.py): what show_error() and watch_app() remember
+        self.last_error_key = None     # The error on the last panel line
+        self.app_failure_shown = False
+        self.problems_in_run = set()   # Errors shown only in the log panel
+        self.run_was_in_progress = False
         self.interface_queue = self.MedusaInterfaceQueue()
         self.medusa_interface_listener = None
         self.set_up_medusa_interface_listener(self.interface_queue)
@@ -121,6 +127,12 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # window never waits for the network (TODO P16)
         background.run(self.updates_manager.fetch_platform_versions,
                        self.on_platform_versions, parent=self)
+        # From now on this window shows the errors of this process, as it
+        # does with the apps' (errors.py)
+        errors.use_queue(self.interface_queue)
+        self.app_watch_timer = QTimer(self)
+        self.app_watch_timer.timeout.connect(self.watch_app)
+        self.app_watch_timer.start(500)
 
     @exceptions.error_handler(scope='general')
     def set_status(self, msg):
@@ -292,6 +304,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.print_log)
         self.medusa_interface_listener.exception_signal.connect(
             self.handle_exception)
+        self.medusa_interface_listener.report_signal.connect(
+            self.show_error)
         self.medusa_interface_listener.app_state_changed_signal.connect(
             self.on_app_state_changed)
         self.medusa_interface_listener.run_state_changed_signal.connect(
@@ -1027,72 +1041,120 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
     @exceptions.error_handler(scope='general')
     def print_log(self, msg, style=None, mode='append'):
-        """ Prints in the application log."""
-        # Everything the log panel shows is also in the log file
+        """A line in the log panel, also written to the log file."""
         logs.panel_line(msg, style, mode)
-        # hasattr is needed because if an exception occurs before
-        # log_panel_widget is initialized, the program enters an infinite
-        # loop because of exception handling
+        self.last_error_key = None
+        self.print_in_panel(msg, style, mode)
+
+    def print_in_panel(self, msg, style=None, mode='append'):
+        """A line in the log panel only."""
+        # The panel may not exist yet if an error happens while the window
+        # is being built
         if hasattr(self, 'log_panel_widget'):
             self.log_panel_widget.print_log(msg, style, mode)
 
-    # ====================== EXCEPTION HANDLER, CLOSE ======================== #
-    def handle_exception(self, ex, mode='log'):
-        """ This function handles all the exceptions in MEDUSA
+    # =============================== ERRORS ================================= #
+    def show_error(self, error_report):
+        """Shows the user an error that errors.report() reported, in this
+        process or in an app's: a line in the log panel, and a dialog when
+        errors.opens_dialog() says so. errors.send() already logged it."""
+        if error_report.stopped == errors.APP:
+            self.app_failure_shown = True
+        # The same error again updates its line: "... (x57)"
+        mode = 'replace' if error_report.key == self.last_error_key \
+            else 'append'
+        self.print_in_panel(
+            error_report.line,
+            style='warning' if error_report.expected else 'error', mode=mode)
+        self.last_error_key = error_report.key
+        if not errors.opens_dialog(error_report, self.run_in_progress()):
+            if self.run_in_progress():
+                self.problems_in_run.add(error_report.key)
+            return
+        open_log_folder = dialogs.error_dialog(
+            error_report.message, errors.title(error_report),
+            theme_colors=self.theme_colors, details=error_report.details,
+            action=None if error_report.expected else 'Open log folder',
+            warning=error_report.expected)
+        if open_log_folder is True:
+            self.open_log_folder()
 
-        Parameters
-        ----------
-        ex: Exception or subclass
-            Exception raised in medusa
-        mode: str {'log', 'dialog}
-            Mode to show the exception. If 'log', a summary will be displayed
-            in the log panel. If dialog, the exception message will be
-            displayed in a dialog.
+    def run_in_progress(self):
+        return self.run_state.value in (constants.RUN_STATE_RUNNING,
+                                        constants.RUN_STATE_PAUSED)
+
+    def watch_app(self):
+        """Notices what nobody tells the window: that the app's process
+        died, and that a run ended. A timer calls it twice a second."""
+        apps_panel = self.apps_panel_widget
+        process = apps_panel.app_process if apps_panel is not None else None
+        if process is not None and not process.is_alive():
+            apps_panel.app_process = None
+            if process.exitcode != 0:
+                if not self.app_failure_shown:
+                    errors.report(errors.PlatformError(
+                        'It ended without saying why (exit code %s). If it '
+                        'keeps happening, send us the log: Help > Open log '
+                        'folder.' % process.exitcode), stopped=errors.APP)
+                self.reset_apps_panel()
+            self.app_failure_shown = False
+        # The problems of a run only went to the log panel: sum them up
+        in_progress = self.run_in_progress()
+        if self.run_was_in_progress and not in_progress:
+            problems = len(self.problems_in_run)
+            if problems:
+                self.print_log(
+                    '%i problem%s during this run, see above.' % (
+                        problems, '' if problems == 1 else 's'),
+                    style='warning')
+            self.problems_in_run = set()
+        self.run_was_in_progress = in_progress
+
+    def handle_exception(self, ex, mode='log'):
+        """The old route for errors: the error_handler decorator and the
+        apps send them here as MedusaExceptions. It passes them on to
+        errors.py, and stops what a critical one broke.
+
+        TODO P18 step 3: goes away with the decorator.
         """
-        try:
-            # Check exception
-            if not isinstance(ex, exceptions.MedusaException):
-                ex = exceptions.MedusaException(
-                    ex, msg='Exception generated automatically because a '
-                            'non MedusaException exception reached '
-                            'GuiMain.handle_exception. This situation should '
-                            'be avoided!',
-                    scope='general',
-                    origin='GuiMain.handle_exception')
-            # The full report, for the log file
-            logger.error(
-                'Exception in %s: %s: %s [process %s, thread %s, uid %s, '
-                'importance %s, scope %s, custom message %s, handled %s]\n%s',
-                ex.origin, ex.exception_type.__name__, ex.exception_msg,
-                ex.process, ex.thread, ex.uid, ex.importance, ex.scope,
-                ex.msg, ex.handled, ex.traceback)
-            # Print exception in log panel
-            if mode == 'log':
-                self.print_log(ex.get_msg(verbose=True), style='error')
-            elif mode == 'dialog':
-                error_dialog(message=ex.get_msg(verbose=True),
-                             title='ERROR!',
-                             theme_colors=self.theme_colors)
-            else:
-                raise ValueError('Unknown display mode %s for exception.' %
-                                 mode)
-            # Take actions
-            if ex.importance == 'critical' and not ex.handled:
-                if ex.scope == 'app':
-                    self.apps_panel_widget.terminate_app_process(kill=True)
-                    self.reset_apps_panel()
-                elif ex.scope == 'plots':
-                    self.reset_plots_panel()
-                elif ex.scope == 'log':
-                    self.reset_log_panel()
-                elif ex.scope == 'studies':
-                    self.reset_studies_panel()
-                elif ex.scope == 'general' or ex.scope is None:
-                    self.apps_panel_widget.terminate_app_process(kill=True)
-                    self.reset()
-        except Exception as e:
-            logger.exception('handle_exception failed')
-            self.print_log(str(e), style='error')
+        if not isinstance(ex, exceptions.MedusaException):
+            errors.report(ex)
+            return
+        critical = ex.importance == 'critical' and not ex.handled
+        stopped = {'app': errors.APP, 'plots': errors.PLOTS}.get(ex.scope) \
+            if critical else None
+        # The decorator caught it where it happened: in the GUI thread of
+        # this process, or in a worker thread or the app's process
+        gui_thread = ex.thread == 'MainThread' and \
+            ex.process == 'MainProcess'
+        error_report = errors.describe(ex.exception, stopped=stopped,
+                                       gui_thread=gui_thread)
+        if ex.msg is not None:
+            # A message written where the error was caught
+            error_report.message = '%s\n\n%s' % (ex.msg,
+                                                 error_report.message)
+        if not error_report.expected:
+            # The traceback as it was where the error was caught, maybe in
+            # another process
+            error_report.details = '%s\nCaught in %s (process %s, ' \
+                'thread %s)' % (ex.traceback, ex.origin, ex.process,
+                                ex.thread)
+        errors.send(error_report)
+        if not critical:
+            return
+        if ex.scope == 'app':
+            self.app_failure_shown = True
+            self.apps_panel_widget.terminate_app_process(kill=True)
+            self.reset_apps_panel()
+        elif ex.scope == 'plots':
+            self.reset_plots_panel()
+        elif ex.scope == 'log':
+            self.reset_log_panel()
+        elif ex.scope == 'studies':
+            self.reset_studies_panel()
+        elif ex.scope == 'general' or ex.scope is None:
+            self.apps_panel_widget.terminate_app_process(kill=True)
+            self.reset()
 
     @exceptions.error_handler(scope='general')
     def reset_apps_panel(self):
@@ -1163,6 +1225,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             if self.log_panel_widget.undocked:
                 self.log_panel_window.close()
             # Close medusa interface queue
+            self.app_watch_timer.stop()
+            errors.use_queue(None)
             self.medusa_interface_listener.terminate()
             self.interface_queue.close()
             # Save gui config
@@ -1226,6 +1290,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Basic info types
         msg_signal = Signal(str, object, str)
         exception_signal = Signal(exceptions.MedusaException, str)
+        report_signal = Signal(object)
         # Plot info types
         plot_state_changed_signal = Signal(int)
         undocked_plots_closed = Signal()
@@ -1265,6 +1330,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                         self.msg_signal.emit(info['info'], info['style'], mode)
                     elif info['info_type'] == logs.INFO_LOG_RECORD:
                         logs.handle_child_record(info['info'])
+                    elif info['info_type'] == errors.INFO_REPORT:
+                        self.report_signal.emit(info['info'])
                     elif info['info_type'] == \
                             resources.MedusaInterface.INFO_EXCEPTION:
                         mode = info['mode'] if 'mode' in info else 'log'

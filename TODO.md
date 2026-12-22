@@ -1220,15 +1220,19 @@ In developer mode, when there is a console, the log also goes to it. No code cal
 - **Expected:** `errors.PlatformError`. Platform knows what happened, and `str()` is a message for the user: what happened and what to do. It can carry technical details. `api_client.WebError` (P16) and the LSL and settings errors become subclasses, and so do the hints now raised as `ValueError`.
 - **Unexpected:** any other exception, a bug or a failure nobody foresaw. The user reads "Something went wrong while <doing>", with the exception under "Show details" and a button to open the log folder.
 
-*Where the user sees an error depends on what it did, not on a level chosen where it was raised*
+*Where the user sees an error depends on the thread where it happened, not on a level chosen where it was raised*
 
-| What happened | User sees |
+The GUI thread runs what the user does: buttons, menus, keys, dialogs. Platform's own work runs elsewhere: worker threads (LSL, plots, requests) and the app's process. `errors.py` knows the thread exactly, with no marks in the code and no timing. This is the usual split in desktop applications (a modal dialog for what the user is waiting for, a notification for what happens on its own; Microsoft's Windows UX guide on error messages), and it holds even though PySide 6.8+ may call `sys.excepthook` late (PYSIDE-2900): the hook still runs in the thread of the error.
+
+| Where the error happened | User sees |
 |---|---|
-| Something the user just did failed | a dialog |
-| Something that was running stopped (the app, the plots, a recording) | a dialog that names what stopped |
-| Platform was doing something on its own, and nothing stopped | a line in the log panel |
-| Any of these while a run is in progress and the run continues | a line in the log panel, at once: a dialog never interrupts a run |
-| The same error again within 30 s, or while an error dialog is open | no new dialog: the log panel line counts the repeats |
+| The GUI thread: the user clicked, typed or confirmed a dialog | a dialog, also during a run (the experimenter is looking at Platform) |
+| A worker thread, or the app's process | a line in the log panel |
+| Something stopped: the app | a dialog that names it |
+| Something stopped: the plots | a dialog that names them, except during a run, which goes on without them |
+| The same error again (same type, message and line) | its log panel line is updated, "… (x57)"; an unexpected error opens its dialog only the first time; a hint the user causes again is shown again |
+
+Every error also gets a log panel line, and goes to the log file: the 1st, 10th, 100th… time it happens. Work the user waits for that runs in a worker thread goes through `gui/background.run`, so that its error comes back to the GUI thread. Importance, scope, uid, origin and "handled" disappear: the place that catches the error knows what it stopped, and does its own clean-up.
 
 Every case also goes to the log file, in full. Importance, scope, uid, origin and "handled" disappear: the place that catches the error knows what it stopped, and does its own clean-up.
 
@@ -1265,7 +1269,7 @@ About 830 lines go, and `errors.py`, `logs.py`, the boundaries and the watcher a
 - `with errors.boundary('…'):` where carrying on is right;
 - `logging.getLogger(__name__)` to log.
 
-Both modules stay small enough to read in one sitting (about 150 lines each), with the whole rule for dialogs and the log panel in one function. A traceback then points at the line that failed, once, and a debugger stops there: no wrapper reports the error somewhere else and continues.
+Both modules stay small enough to read in one sitting (`errors.py` has 220 lines with its comments, `logs.py` 140), with the whole rule for dialogs and the log panel in one function, `errors.opens_dialog()`. A traceback then points at the line that failed, once, and a debugger stops there: no wrapper reports the error somewhere else and continues.
 
 *The contract for apps*, which the SDK exposes (P14): an app raises exceptions and uses standard `logging`. An exception that leaves the app's code stops the app, and Platform reports it. Nothing has to be decorated or wrapped.
 
@@ -1279,23 +1283,30 @@ Both modules stay small enough to read in one sitting (about 150 lines each), wi
 - [x] Replace the `print()` calls with per-module loggers (`logging.getLogger(__name__)`), and add ruff's `T20`. Of the 109, 41 in the TCP bridge became records (info for connections, debug for each message), 30 in the plots configuration were deleted because each is followed by `raise`, and 9 in the plots are commented out. The 10 `traceback.print_exc()` calls log their traceback. Move `acquisition/lsl_outlet.py`, a script that streams a test signal when imported, to `tools/lsl_test_stream.py`, until P14's simulated streams replace it.
 - [x] Help → Open log folder.
 - [x] Tests (key functions): a record from the main process and one from a child process reach the file; an exception in a thread is logged. They run in a process of their own (`tests/logging_run.py`), because setting up the log changes the whole process.
-- [ ] Smoke test.
+- [x] Smoke test (2026-12-22).
 
 One gap stays open until step 3's boundary for the app's process: an exception that leaves that process's `run()` is printed by `multiprocessing` itself, and never reaches the hooks. Today the `error_handler` decorator on `AppSkeleton.run` catches it first.
 
 *Step 2 — One error model and one way to report*
-- [ ] `errors.py`: `PlatformError`, `report(error, doing=…, stopped=…)` and the table above (dialog or log panel, one dialog at a time, repeats counted, never over a run). `api_client.WebError` and the LSL and settings errors become `PlatformError`s.
-- [ ] The error dialog: the message, "Show details", and "Open log folder" for unexpected errors. An expected error has a warning icon; an unexpected one, an error icon.
-- [ ] Errors cross processes as plain data (kind, message, details, what stopped), never as exception objects.
-- [ ] `GuiMainClass.handle_exception` and its importance and scope switch are replaced by `errors.report`. Log panel lines lose the `[Scope] [Origin] [Process] [Thread]` suffix, which goes to the file.
-- [ ] `__main__`: if the main window can't be built, a dialog says so and Platform exits, instead of showing a half-built window.
-- [ ] When a run ends, one more log panel line summarises the problems it showed during the run.
-- [ ] The apps panel watches the app's process: one that ends without reporting gives "The app stopped unexpectedly", with its exit code, and the panel resets.
-- [ ] Tests (key functions): an expected and an unexpected error give their text; a report from a thread and from a child process reaches the GUI thread; repeats don't open more dialogs; nothing opens a dialog over a run, and its problems are summarised when it ends; a dead app process is noticed.
+- [x] `errors.py`: `PlatformError`, `report(error, doing=…, stopped=…)` and the table above, decided by the thread of the error, which is the function `opens_dialog()`. Repeats are counted. `api_client.WebError` and the LSL and settings errors become `PlatformError`s. The hooks for uncaught exceptions move here from `logs.py` (`catch_uncaught()`), so they are shown as well as logged.
+- [x] The error dialog (`dialogs.ErrorDialog`): the message, the details in a box that "Show details" opens, "Copy", and "Open log folder" for unexpected errors. It can be resized to read a long traceback, which Qt's message box can't. An expected error has a warning icon; an unexpected one, an error icon.
+- [x] One dialog per error. Seven catch-all handlers opened a dialog of their own (create app, LSL configuration, plots configuration, studies), and the studies one also forwarded the error, so it showed twice. They all report through `errors.report()` now. The other 15 `error_dialog` calls are specific messages with no second route.
+- [x] The hints those dialogs showed are `PlatformError`s with a clear message: creating an app, the studies tree, saving the plots, starting an app, loading a session plan.
+- [x] Errors cross processes as plain data (kind, message, details, what stopped), never as exception objects.
+- [x] `GuiMainClass.show_error` shows every report. `handle_exception` only passes on to `errors.py` what the decorator still catches, until step 3 removes both. Log panel lines lose the `[Scope] [Origin] [Process] [Thread]` suffix, which goes to the file.
+- [x] `__main__`: if the main window can't be built, a dialog says so and Platform exits, instead of showing a half-built window.
+- [x] When a run ends, one more log panel line summarises the problems it showed during the run.
+- [x] The apps panel watches the app's process: one that ends without reporting gives "The app stopped unexpectedly", with its exit code, and the panel resets.
+- [x] Tests (key functions): an expected and an unexpected error give their text; a report from a thread and from a child process reaches the GUI thread; a worker thread's error gets a log panel line and a GUI thread's a dialog; the same error again updates its line, and a hint the user causes again is shown again; the log file records the 1st, 10th, 100th… time; during a run only the experimenter's errors and the app stopping open a dialog, and its problems are summarised when it ends; a dead app process is noticed; a panel's error is shown once, every time.
+- [x] Checked with the real dialogs: an exception in a button's slot gives "Unexpected error" with the traceback under "Show Details…" and "Open log folder"; an expected error that stops the plots gives a warning that names them.
+- [ ] Smoke test.
+
+The `ValueError`s left in the code are checks of the code itself (an unknown state, a wrong parameter type), which are unexpected errors.
 
 *Step 3 — Boundaries instead of decorators; clear messages.* Everywhere at once, in two commits: the removal, which a script does, and then the boundaries and messages.
 - [ ] Delete `exceptions.error_handler` and its 131 uses, `MedusaException`, the 17 `handle_exception` methods, the `error_signal`s and the `mode='log'|'dialog'` argument. `exceptions.py` is replaced by `errors.py`.
 - [ ] Add the boundaries: each panel in the main window, each call into an app's code (import, settings, start), and each thread and process entry point. `resources.py` and the templates follow the contract for apps.
+- [ ] Packaging an app goes through `gui/background.run`, like installing one: it runs in a plain thread, so its error would only reach the log panel while the user watches its progress.
 - [ ] Hints become `PlatformError`s with a clear message (e.g. "Select an app first."), and `print('Exception: …')` blocks let the exception through.
 - [ ] Review the messages of the modules that no later entry rewrites (LSL configuration, starting and stopping apps, creating an app, the log panel): each says what happened and what to do. The plots, the studies and the app install follow the rule when P13, P17 and P2 rewrite them.
 - [ ] Lint: no bare `except`, and no `except Exception` outside `errors.py` and `gui/background.py` (ruff `E722`, `BLE001`, `S110`).
@@ -1309,7 +1320,8 @@ One gap stays open until step 3's boundary for the app's process: an exception t
 
 **Decided** (2026-12-22)
 
-- A dialog never interrupts a run. While a run is in progress, only an error that stops the run opens one.
+- During a run, a dialog opens only for what the experimenter does in Platform (an error in the GUI thread) and for the app stopping. Platform's own problems go to the log panel as they happen, and are summed up when the run ends.
+- Where an error shows is decided by the thread where it happened, not by marking the methods the user triggers (2026-12-22). Two alternatives were rejected: detecting user input in the application object (PySide reports some slot errors after the event's delivery, PYSIDE-2900, so it can't tell; and it costs about 1.3 µs per event), and a `@user_action` decorator on each such method (a marker on 60–80 methods, close to the decorator this entry removes). Repeats are counted, not timed: a time gap can't tell a timer from a person.
 - The old error handling is removed everywhere in this entry, also in the plots, the studies and the app base class, which P13, P17 and P14 rewrite (102 of its 232 uses). There, only the removal is done now, and the messages wait for the rewrite. Keeping the decorator until then would mean two systems for months.
 - During a run, every problem appears in the log panel as it happens. When the run ends, one more line summarises them ("3 problems during this run, see above"), because the experimenter watches the participant, not the panel, and the lines scroll away among the normal ones. The summary is a log panel line, not a dialog, so a session plan that starts the next run by itself is not held up.
 

@@ -10,7 +10,7 @@ import multiprocessing
 import threading
 from queue import Empty
 
-from medusa_platform import logs
+from medusa_platform import errors, logs
 
 
 def fail_in_thread():
@@ -40,6 +40,7 @@ def write_child_records(queue, wait):
 
 if __name__ == '__main__':
     logs.configure()
+    errors.catch_uncaught()
     logging.getLogger('test.main').info('from the main process')
     logs.panel_line('shown in the log panel', style='warning')
 

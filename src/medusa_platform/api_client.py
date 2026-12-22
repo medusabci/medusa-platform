@@ -15,21 +15,19 @@ from urllib.parse import urlsplit
 
 import requests
 
+from medusa_platform import errors
+
 BASE_URL = 'https://www.medusabci.com/api'
 
 # Seconds: to connect, and for each read of the answer
 TIMEOUT = (5, 20)
 
 
-class WebError(Exception):
+class WebError(errors.PlatformError):
     """A request that didn't succeed: no usable answer, or an answer that
-    refuses it. str() is the message for the user, what happened and what to
-    do; details are for the log (method, URL, status, server reference)."""
-
-    def __init__(self, message, details=''):
-        super().__init__(message)
-        self.message = message
-        self.details = details
+    refuses it. As every PlatformError, str() is the message for the user,
+    what happened and what to do; details are for the log (method, URL,
+    status, server reference)."""
 
 
 class Offline(WebError):

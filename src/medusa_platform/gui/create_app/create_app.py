@@ -6,8 +6,8 @@ from PySide6.QtUiTools import loadUiType
 from PySide6 import QtGui, QtWidgets
 # Medusa imports
 from medusa_platform.gui import gui_utils
-from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform import constants
+from medusa_platform import errors
 from medusa_platform import paths
 
 logger = logging.getLogger(__name__)
@@ -50,8 +50,7 @@ class CreateAppDialog(QtWidgets.QDialog, create_app_dialog):
             self.handle_exception(e)
 
     def handle_exception(self, ex):
-        logger.exception('Error in the create-app dialog')
-        dialogs.error_dialog(str(ex), 'Error', self.theme_colors)
+        errors.report(ex, doing='creating the app')
 
     def accept(self):
         """ This function updates the lsl_streams.xml file and saves it
@@ -60,17 +59,19 @@ class CreateAppDialog(QtWidgets.QDialog, create_app_dialog):
             # Get id and check
             app_id = self.lineEdit_app_id.text()
             if len(app_id) == 0:
-                raise ValueError('Please introduce the app id')
+                raise errors.PlatformError("Enter the app's id.")
             if app_id in self.apps_manager.apps_dict:
-                raise ValueError('That app identifier already taken!')
+                raise errors.PlatformError(
+                    'Another app has that id. Choose a different one.')
 
             # Get app name
             app_name = self.lineEdit_app_name.text()
             if len(app_name) == 0:
-                raise ValueError('Please introduce the app name')
+                raise errors.PlatformError("Enter the app's name.")
             app_extension = self.lineEdit_app_extension.text()
-            if len(app_name) == 0:
-                raise ValueError('Please introduce the extension name')
+            if len(app_extension) == 0:
+                raise errors.PlatformError(
+                    "Enter the file extension of the app's recordings.")
 
             # Get template type
             app_template = self.listWidget_app_template.currentItem().text()
