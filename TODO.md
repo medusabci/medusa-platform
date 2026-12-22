@@ -70,7 +70,7 @@ Execution order:
 | Phase | Entries, in order | Outcome |
 |---|---|---|
 | 0 — Foundations, apps still running | P1, P5, P6 (skeleton), P16 | State out of the tree, Platform independent of the CWD, a locked Python 3.13 environment for what runs today (kernel 1.x), tests and CI, a safe web client |
-| 1 — Restructure and ecosystem alignment | P10, P11, P12, P13 | The `medusa_platform` package on kernel 2.0, themed by medusa-style |
+| 1 — Restructure and ecosystem alignment | P10, P18, P11, P12, P13 | The `medusa_platform` package on kernel 2.0, themed by medusa-style |
 | 2 — Contracts | P14, P2, P17 | Public SDK, manifest v1, installed and workspace apps in their final folders, studies as BIDS datasets |
 | 3 — Distribution | P15 (+ installer mirror), app ports | vNext installable; apps re-published on the market |
 | After vNext | P4 | — |
@@ -95,7 +95,7 @@ Entries are ordered to avoid rework, not to keep today's apps running (principle
 | P7 | Versioned account-config schema | — | — | Discarded (merged into P1) |
 | P8 | Isolate Windows dependency behind an `os/` package | — | — | Discarded (merged into P10) |
 | P9 | Rename `cont_rec/continious_recording.py` | — | — | Discarded (superseded by P12) |
-| P10 | Restructure as the `medusa_platform` package (src-layout, CWD-independent) | High | Medium | In progress |
+| P10 | Restructure as the `medusa_platform` package (src-layout, CWD-independent) | High | Medium | Done |
 | P11 | Adopt medusa-style as the single styling source | High | Medium | Pending |
 | P12 | Port the core to medusa-kernel 2.0 (data model, recording, settings) | High | High | Pending |
 | P13 | Rebuild real-time plots on kernel plot engines | High | High | Pending |
@@ -103,6 +103,7 @@ Entries are ordered to avoid rework, not to keep today's apps running (principle
 | P15 | One locked environment per major, updated in place by the installer | High | Medium | Pending |
 | P16 | Harden the medusabci.com client (TLS, timeouts) and its error messages | High | Medium | Done |
 | P17 | Studies as BIDS datasets, created by a study wizard | High | High | Pending |
+| P18 | Errors and logging: one model, one log file, no silent failures | High | High | Pending |
 
 ---
 
@@ -606,6 +607,7 @@ Platform is a desktop application, not a public API, so it gets **tests for key 
   | Plot data layers without Qt | P13 |
   | A generated `qt_template` app's whole lifecycle, headless; the TCP round trip | P14 |
   | The medusabci.com client against a mocked server | P16 |
+  | Errors and logs reach the right place: the log file, the log panel or a dialog; a dead app process is noticed | P18 |
   | Studies: BIDS validity, run numbering | P17 |
 
 **Required changes**
@@ -644,7 +646,7 @@ In implementation order; one commit per step.
 - The version comes from a `../version` JSON written by the updater. In a checkout it is always `'Dev'`.
 - `resources.py` (1 072 lines) mixes the app base class, the LSL workers, the GUI interface and two dialogs, and it is also what apps import.
 - Windows assumptions are scattered: `ctypes.windll` in `main_window.py`, `'\\'.join(...)` path building and `venv\\Scripts\\activate` in `app_manager.py`, `.bat` generation in `utils.execute_shell_commands()`, and `setStyle("WindowsVista")` in `main.py`.
-- Diagnostics go through 129 `print()` calls, and there is no log file a user could send.
+- Diagnostics go through 129 `print()` calls, and there is no log file a user could send (P18).
 
 **Proposed solution**
 
@@ -654,7 +656,7 @@ In implementation order; one commit per step.
 - Load packaged files (`.ui`, the QSS addendum, templates) with `importlib.resources.files("medusa_platform")`. Keep loading `.ui` files at runtime with `loadUiType`, as today, so there are no generated `.py` files to keep in sync. Fix `AGENTS.md` §5 and §11, which describe a `pyside6-uic` workflow the code does not use.
 - Read the version with `importlib.metadata.version("medusa-platform")`. The `version` file disappears, and the codename becomes a constant in the package.
 - `system.py` becomes the only module allowed to call OS-specific APIs: the AppUserModelID, opening folders (`QDesktopServices`) and launching child executables (Unity) with `subprocess` + `Path`. After P11 and P15 these are the only OS calls left, so the separate `os/` package from old P8 is not needed.
-- Configure `logging` once in `__main__`: a rotating file in `paths.state_dir()/logs` plus the log-panel handler. Remove the `print()` calls.
+- Logging and the `print()` calls are P18's.
 
 **Required changes**
 
@@ -679,9 +681,7 @@ In implementation order; one commit per step.
 - [x] Add the rules to `AGENTS.md` §5: OS-specific code only in `system.py`; no CWD-relative paths.
 - [x] Smoke test: the title and About show the version and codename (POSEIDON), Check for updates in developer mode, opening folders, one taskbar button (2026-12-22).
 
-*Step 3 — Logging*
-- [ ] Configure `logging` once in `__main__`: a rotating file in `paths.logs_dir()`, which a user can send, plus the log-panel handler.
-- [ ] Remove every `print()` (116 today) and add ruff's `T20` rule, so none come back.
+Logging, planned here as a third step, is step 1 of P18, which reviews errors and logging together.
 
 `resources.py` is split by P14, which turns its app-facing parts into the SDK and moves the rest (the IPC queue, dialogs) into internal modules.
 
@@ -856,6 +856,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 **Required changes**
 
 - [ ] Create `sdk/` with `__all__`. Move and rewrite `AppSkeleton`, `LSLStreamAppWorker` and `MedusaInterface` from `resources.py`. Move the rest (the IPC queue, dialogs) into internal modules, and delete `resources.py`.
+- [ ] Expose P18's contract for apps: an app raises exceptions and uses standard `logging`, and the SDK's base class reports whatever leaves the app's code.
 - [ ] Add the `AppState` / `RunState` enums (the shared `mp.Value` stays an int internally).
 - [ ] Rewrite the three templates and have the create-app wizard generate `manifest.json` and `.vscode/settings.json`.
 - [ ] Before writing the SDK, list every internal Platform import used by the workspace apps, and give each one a home: SDK, kernel widget, or dropped.
@@ -1173,6 +1174,141 @@ A study **is** a BIDS dataset. It follows the kernel 2.0 philosophy:
 - Which BIDS raw format for EEG/EMG: BrainVision (`pybv`, a small MNE-ecosystem writer) or EDF/BDF? BIDS accepts both for EEG. NIRS needs SNIRF.
 - Should BIDS raw files be written at every recording, or exported on demand ("Export study to BIDS")? Proposed: at every recording, so the study is always a valid dataset; the native file in `sourcedata\` keeps everything MEDUSA-specific.
 - Run the official BIDS validator (a Deno/JS tool) from Platform, or only the kernel's schema checks? (Proposed: the kernel's checks. They use the BIDS schema the kernel ships, so they work offline (principle 7). The official validator downloads itself through Deno on first use, so it could only be an optional extra, when there is internet.)
+
+---
+
+## P18 — Errors and logging: one model, one log file, no silent failures
+
+**Problem** (reviewed 2026-12-22)
+
+- **Errors are lost.** Under the MEDUSA launcher there is no console, so everything written to it disappears:
+  - the full report of every handled error: `GuiMainClass.handle_exception` prints it, traceback included, to `stderr`;
+  - 109 `print()` calls (42 in the TCP bridge, 39 in the plots, 9 app and run state changes);
+  - uncaught exceptions in Qt slots and threads, Qt's own warnings, Python `warnings`, and hard crashes inside Qt.
+
+  There is no log file, and what the log panel shows is saved only if the user saves it.
+- **There are five ways to report an error**, depending on the module:
+  - the interface queue (`medusa_interface.error`);
+  - a Qt signal (`error_signal`);
+  - a dialog opened in place (`traceback.print_exc()` + `error_dialog`);
+  - `print('Exception: …')`, 30 times in `plots_panel_config.py`;
+  - `GuiMainClass.handle_exception`.
+
+  17 classes define their own `handle_exception`.
+- **`@exceptions.error_handler` hides failures.** 131 methods are decorated. The decorator reports the exception and returns `None`, so the caller carries on with a half-done operation, and a second error (`'NoneType' object has no attribute …`) often follows the real one. The main window can also finish building with a panel missing.
+- **The severity model is not used.** `MedusaException` has an importance (critical, important, mild, unknown), a scope, a uid, an origin and a "handled" flag. Only 4 of the 131 decorators set an importance, so almost every error is "unknown". The app base class tells app developers to use `error_handler(importance=exceptions.EXCEPTION_CRITICAL)`, which doesn't exist.
+- **The user sees every problem the same way:** a red line in the log panel, such as `ValueError: Select an app to start! [Scope: app] [Origin: AppsPanelWidget.app_power] [Process: MainProcess] [Thread: MainThread]`.
+  - A hint ("select an app first") looks like a crash, and a crash looks like a hint. Expected problems are raised as bare `ValueError`s.
+  - An app that dies with a critical error is closed, and the only notice is one more red line.
+- **An app process that dies without reporting is never noticed.** Nothing watches it (`is_alive()` appears only in an unused helper), so Platform keeps showing the app as running.
+- **Exceptions cross processes as objects.** `MedusaException` carries the original exception through a `multiprocessing` queue. One that can't be pickled is lost in the queue's feeder thread, which the code's own `TODO`s describe as "strange behaviour".
+
+**Proposed solution**
+
+*Three channels, each for one reader*
+
+| Channel | Reader | Gets |
+|---|---|---|
+| Log file | support and developers | everything: every message, warning and error of every process, with tracebacks |
+| Log panel | the user, as a running commentary | what Platform and the app are doing, and problems that stopped nothing |
+| Dialog | the user, now | the answer to something they did, or the news that something stopped |
+
+In developer mode, when there is a console, the log also goes to it. No code calls `print()`.
+
+*Two kinds of error*
+
+- **Expected:** `errors.PlatformError`. Platform knows what happened, and `str()` is a message for the user: what happened and what to do. It can carry technical details. `api_client.WebError` (P16) and the LSL and settings errors become subclasses, and so do the hints now raised as `ValueError`.
+- **Unexpected:** any other exception, a bug or a failure nobody foresaw. The user reads "Something went wrong while <doing>", with the exception under "Show details" and a button to open the log folder.
+
+*Where the user sees an error depends on what it did, not on a level chosen where it was raised*
+
+| What happened | User sees |
+|---|---|
+| Something the user just did failed | a dialog |
+| Something that was running stopped (the app, the plots, a recording) | a dialog that names what stopped |
+| Platform was doing something on its own, and nothing stopped | a line in the log panel |
+| Any of these while a run is in progress and the run continues | a line in the log panel, at once: a dialog never interrupts a run |
+| The same error again within 30 s, or while an error dialog is open | no new dialog: the log panel line counts the repeats |
+
+Every case also goes to the log file, in full. Importance, scope, uid, origin and "handled" disappear: the place that catches the error knows what it stopped, and does its own clean-up.
+
+*Errors propagate to a boundary*
+
+No decorator swallows an exception. It travels up to one of a few explicit boundaries, which report it once:
+- the global hooks (`sys.excepthook`, `threading.excepthook`), for anything raised in a Qt slot or a thread. Checked: PySide6 calls `sys.excepthook` for exceptions in slots, timers and `QThread.run`, and the event loop continues;
+- `with errors.boundary('loading the studies panel'):`, where carrying on is right: each panel when the main window is built, and every call into an app's code, so a broken panel or app never takes Platform down;
+- the entry point of each thread and process, including the app's process;
+- a watcher for the app's process, which notices when it ends without saying so.
+
+Catching `Exception` anywhere else is a lint error.
+
+*One log file for every process*
+
+- `platform.log` in `paths.logs_dir()`, rotating (1 MB × 5 files), with one format: time, level, process, thread, module, message.
+- The apps' processes send their records to the main process through the interface queue, so one process writes the file.
+- Each run starts with the version, codename, Python, Windows version, installed or developer mode, and the program folder.
+- Never in the log: passwords, emails or session cookies. HTTP libraries log at warning level only.
+- `MEDUSA_LOG_LEVEL=DEBUG` turns on debug records, such as every TCP message.
+
+*Less code, and code that reads top to bottom* (measured 2026-12-22, in 18 249 lines)
+
+| Goes away | Size |
+|---|---|
+| The `error_handler` decorator and `MedusaException` | 229 lines |
+| `@exceptions.error_handler(...)` lines | 130 |
+| `handle_exception` / `exception_handler` methods | 20 methods, 171 lines |
+| `try: … except Exception as e: self.handle_exception(e)` blocks that only forward the error | 102 blocks, about 300 lines, and each body loses a level of indentation |
+
+About 830 lines go, and `errors.py`, `logs.py`, the boundaries and the watcher add about 300. What a developer has to know shrinks to four things:
+- raise a `PlatformError` with a clear message for a problem the user can fix; let anything else raise;
+- `errors.report()` where an error is caught on purpose;
+- `with errors.boundary('…'):` where carrying on is right;
+- `logging.getLogger(__name__)` to log.
+
+Both modules stay small enough to read in one sitting (about 150 lines each), with the whole rule for dialogs and the log panel in one function. A traceback then points at the line that failed, once, and a debugger stops there: no wrapper reports the error somewhere else and continues.
+
+*The contract for apps*, which the SDK exposes (P14): an app raises exceptions and uses standard `logging`. An exception that leaves the app's code stops the app, and Platform reports it. Nothing has to be decorated or wrapped.
+
+**Required changes**
+
+*Step 1 — Nothing is lost: the log file* (this was P10 step 3)
+- [ ] `logs.py`: `configure()`, called first in `__main__`. The rotating `platform.log`, the console in developer mode, the run's header, and `MEDUSA_LOG_LEVEL`.
+- [ ] Everything that went nowhere goes to the file: uncaught exceptions (`sys.excepthook`, `threading.excepthook`), Qt's messages (`qInstallMessageHandler`), Python `warnings` (`logging.captureWarnings`), and hard crashes (`faulthandler`, to `crash.log`).
+- [ ] The apps' processes log through the interface queue into the same file.
+- [ ] Every line of the log panel is also written to the file, and so is the report `handle_exception` printed to `stderr`.
+- [ ] Replace the 109 `print()` calls with per-module loggers (`logging.getLogger(__name__)`), and add ruff's `T20`. Move `acquisition/lsl_outlet.py`, a script that streams a test signal when imported, to `tools/lsl_test_stream.py`, until P14's simulated streams replace it.
+- [ ] Help → Open log folder.
+- [ ] Tests (key functions): a record from the main process and one from a child process reach the file; an exception in a thread is logged.
+
+*Step 2 — One error model and one way to report*
+- [ ] `errors.py`: `PlatformError`, `report(error, doing=…, stopped=…)` and the table above (dialog or log panel, one dialog at a time, repeats counted, never over a run). `api_client.WebError` and the LSL and settings errors become `PlatformError`s.
+- [ ] The error dialog: the message, "Show details", and "Open log folder" for unexpected errors. An expected error has a warning icon; an unexpected one, an error icon.
+- [ ] Errors cross processes as plain data (kind, message, details, what stopped), never as exception objects.
+- [ ] `GuiMainClass.handle_exception` and its importance and scope switch are replaced by `errors.report`. Log panel lines lose the `[Scope] [Origin] [Process] [Thread]` suffix, which goes to the file.
+- [ ] `__main__`: if the main window can't be built, a dialog says so and Platform exits, instead of showing a half-built window.
+- [ ] When a run ends, one more log panel line summarises the problems it showed during the run.
+- [ ] The apps panel watches the app's process: one that ends without reporting gives "The app stopped unexpectedly", with its exit code, and the panel resets.
+- [ ] Tests (key functions): an expected and an unexpected error give their text; a report from a thread and from a child process reaches the GUI thread; repeats don't open more dialogs; nothing opens a dialog over a run, and its problems are summarised when it ends; a dead app process is noticed.
+
+*Step 3 — Boundaries instead of decorators; clear messages.* Everywhere at once, in two commits: the removal, which a script does, and then the boundaries and messages.
+- [ ] Delete `exceptions.error_handler` and its 131 uses, `MedusaException`, the 17 `handle_exception` methods, the `error_signal`s and the `mode='log'|'dialog'` argument. `exceptions.py` is replaced by `errors.py`.
+- [ ] Add the boundaries: each panel in the main window, each call into an app's code (import, settings, start), and each thread and process entry point. `resources.py` and the templates follow the contract for apps.
+- [ ] Hints become `PlatformError`s with a clear message (e.g. "Select an app first."), and `print('Exception: …')` blocks let the exception through.
+- [ ] Review the messages of the modules that no later entry rewrites (LSL configuration, starting and stopping apps, creating an app, the log panel): each says what happened and what to do. The plots, the studies and the app install follow the rule when P13, P17 and P2 rewrite them.
+- [ ] Lint: no bare `except`, and no `except Exception` outside `errors.py` and `gui/background.py` (ruff `E722`, `BLE001`, `S110`).
+- [ ] `AGENTS.md` §5: the three channels, the two kinds of error, the boundaries, and how to log.
+- [ ] Smoke test: an app that raises, an app killed from Task Manager, a broken panel, a hint, and an error repeated by a timer.
+
+**Dependencies**
+
+- P10 (the package). It comes before P11–P17, so everything they rewrite follows these rules.
+- P14 exposes the contract for apps in the SDK. P16's `WebError` handling becomes the general rule.
+
+**Decided** (2026-12-22)
+
+- A dialog never interrupts a run. While a run is in progress, only an error that stops the run opens one.
+- The old error handling is removed everywhere in this entry, also in the plots, the studies and the app base class, which P13, P17 and P14 rewrite (102 of its 232 uses). There, only the removal is done now, and the messages wait for the rewrite. Keeping the decorator until then would mean two systems for months.
+- During a run, every problem appears in the log panel as it happens. When the run ends, one more line summarises them ("3 problems during this run, see above"), because the experimenter watches the participant, not the panel, and the lines scroll away among the normal ones. The summary is a log panel line, not a dialog, so a session plan that starts the next run by itself is not held up.
 
 ---
 
