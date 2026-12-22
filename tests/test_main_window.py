@@ -13,11 +13,11 @@ import time
 import pytest
 from PySide6.QtWidgets import QApplication, QDialog
 
-import api_client
-import config_store
-import constants
-from accounts_manager import AccountsManager
-from gui import main_window
+from medusa_platform import api_client
+from medusa_platform import config_store
+from medusa_platform import constants
+from medusa_platform.accounts_manager import AccountsManager
+from medusa_platform.gui import main_window
 
 DRAINED = '#test: interface queue drained#'
 # The requests Platform makes on its own at start

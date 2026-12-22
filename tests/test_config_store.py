@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-import config_store
+from medusa_platform import config_store
 
 DEFAULTS = {'theme': 'dark', 'splitter_ratio': [0.36, 0.64]}
 

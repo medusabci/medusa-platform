@@ -1,8 +1,9 @@
 [build-system]
-# Refuses every build, so `pip install` fails with a clear message: Platform
-# is installed by the MEDUSA installer or run in developer mode (README.md).
-# TODO P10: requires hatchling, and editable builds go through to it.
-requires = []
+# Only editable installs, which run Platform in place from src/: uv sync in
+# developer mode and in the MEDUSA installer. The guard passes them to
+# hatchling and refuses wheels and sdists, so `pip install` fails with a clear
+# message (README.md). hatchling is pinned so installs are reproducible.
+requires = ["hatchling==1.33.0"]
 build-backend = "guard"
 backend-path = ["build_backend"]
 
@@ -36,9 +37,9 @@ dev = [
     "ruff>=0.17",
 ]
 
-[tool.uv]
-# Not an installable package until TODO.md P10. Developers: see README.md
-package = false
+[tool.hatch.build.targets.wheel]
+# Also the editable install: it adds src/ to the environment's import path
+packages = ["src/medusa_platform"]
 
 [tool.pytest.ini_options]
 # A test stuck for 60 s (e.g. on a modal dialog) prints where every thread is

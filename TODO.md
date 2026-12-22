@@ -95,7 +95,7 @@ Entries are ordered to avoid rework, not to keep today's apps running (principle
 | P7 | Versioned account-config schema | — | — | Discarded (merged into P1) |
 | P8 | Isolate Windows dependency behind an `os/` package | — | — | Discarded (merged into P10) |
 | P9 | Rename `cont_rec/continious_recording.py` | — | — | Discarded (superseded by P12) |
-| P10 | Restructure as the `medusa_platform` package (src-layout, CWD-independent) | High | Medium | Pending |
+| P10 | Restructure as the `medusa_platform` package (src-layout, CWD-independent) | High | Medium | In progress |
 | P11 | Adopt medusa-style as the single styling source | High | Medium | Pending |
 | P12 | Port the core to medusa-kernel 2.0 (data model, recording, settings) | High | High | Pending |
 | P13 | Rebuild real-time plots on kernel plot engines | High | High | Pending |
@@ -659,14 +659,16 @@ In implementation order; one commit per step.
 **Required changes**
 
 *Step 1 — The package. Only moves and mechanical edits, so Git keeps each file's history.*
-- [ ] `pyproject.toml`: `[build-system] requires = ["hatchling==1.33.0"]`, pinned so the editable install is reproducible; `[tool.hatch.build.targets.wheel] packages = ["src/medusa_platform"]`; delete `tool.uv.package = false`.
-- [ ] `build_backend/guard.py` passes the three editable hooks (`build_editable`, `get_requires_for_build_editable`, `prepare_metadata_for_build_editable`) to hatchling. Wheel and sdist builds stay refused. `pip install -e .` then works too: a build backend can't tell pip from uv, and only developers type it.
-- [ ] `git mv` every module, the templates, the `.ui` files and the images into `src/medusa_platform/`, and rewrite the imports as absolute ones (`from medusa_platform.x import y`), the templates' included. Add `__main__.py` with `main()`, and delete `src/main.py`.
-- [ ] Re-implement `paths.resource()` with `importlib.resources.files("medusa_platform")`. P1 step 2 already routes every `.ui`, image and CSS path through it.
-- [ ] The MEDUSA launcher runs `-m medusa_platform` (`medusa-platform-exe` X3, its own commit and release).
-- [ ] Tests import `medusa_platform.*`, with no `sys.path` insert in `conftest.py`.
-- [ ] Check: `uv lock`, `uv sync --inexact` and the tests; the installer's way, in a throwaway program folder (`UV_PROJECT_ENVIRONMENT=env uv sync --frozen --no-dev`), with only `<program>\src` added to the import path; `pip install .` and `uv build` still refused; Platform starts from the launcher; an app created from each template runs.
-- [ ] `AGENTS.md` §2, §5, §8, §10 and §11, including the `pyside6-uic` workflow that the code doesn't use; README.
+- [x] `pyproject.toml`: `[build-system] requires = ["hatchling==1.33.0"]`, pinned so the editable install is reproducible; `[tool.hatch.build.targets.wheel] packages = ["src/medusa_platform"]`; delete `tool.uv.package = false`.
+- [x] `build_backend/guard.py` passes the three editable hooks (`build_editable`, `get_requires_for_build_editable`, `prepare_metadata_for_build_editable`) to hatchling. Wheel and sdist builds stay refused. `pip install -e .` then works too: a build backend can't tell pip from uv, and only developers type it.
+- [x] `git mv` every module, the templates, the `.ui` files and the images into `src/medusa_platform/`, and rewrite the imports as absolute ones (`from medusa_platform.x import y`), the templates' included. Add `__main__.py` with `main()`, and delete `src/main.py`.
+- [x] Re-implement `paths.resource()` with `importlib.resources.files("medusa_platform")`. P1 step 2 already routes every `.ui`, image and CSS path through it.
+- [x] The MEDUSA launcher runs `-m medusa_platform` (`medusa-platform-exe` X3, its own commit and release).
+- [x] Process-wide setup (the `multiprocessing` launcher fix, the Windows certificate store) runs in `__init__.py`, not `__main__.py`: `multiprocessing` doesn't re-import a package's `__main__` in its children, so the apps' processes would miss it.
+- [x] Tests import `medusa_platform.*`, with no `sys.path` insert in `conftest.py`.
+- [x] Check: `uv lock`, `uv sync --inexact` and the tests; the installer's way, in a throwaway program folder (`UV_PROJECT_ENVIRONMENT=env uv sync --frozen --no-dev`), with only `<program>\src` added to the import path; `pip install .` and `uv build` still refused; Platform starts from the launcher.
+- [ ] Smoke test: an app created from each template runs.
+- [x] `AGENTS.md` §2, §5, §8, §10 and §11, including the `pyside6-uic` workflow that the code doesn't use; README.
 
 *Step 2 — Delete what vNext replaces; `system.py`; the version*
 - [ ] Delete the in-place updater: `update_platform()`, `utils.restart()` and `utils.execute_shell_commands()`. It extracts GitHub's zip over the install, and P15 replaces it with the installer. Until then, "Update" opens the release page.

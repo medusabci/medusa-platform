@@ -366,7 +366,7 @@ wheels = [
 [[package]]
 name = "medusa-platform"
 version = "2027.0.0.dev0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
     { name = "jinja2" },

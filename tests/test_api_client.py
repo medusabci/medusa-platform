@@ -9,8 +9,8 @@ import pytest
 import requests
 from requests.adapters import BaseAdapter
 
-import api_client
-from user_session import UserSession
+from medusa_platform import api_client
+from medusa_platform.user_session import UserSession
 
 
 class FakeServer(BaseAdapter):

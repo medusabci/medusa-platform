@@ -10,14 +10,8 @@ destroy data (see TODO.md P6). Every test runs:
 
 import os
 import socket
-import sys
-from pathlib import Path
 
 import pytest
-
-# Until P10 turns Platform into the medusa_platform package, its modules are
-# top-level modules in src/.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 
@@ -64,8 +58,8 @@ class FakeMedusabci:
 
 @pytest.fixture
 def medusabci(monkeypatch):
-    import api_client
-    from user_session import UserSession
+    from medusa_platform import api_client
+    from medusa_platform.user_session import UserSession
 
     server = FakeMedusabci()
     real_login = UserSession.login

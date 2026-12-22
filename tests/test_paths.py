@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-import constants
-import paths
+from medusa_platform import constants
+from medusa_platform import paths
 
 
 @pytest.fixture

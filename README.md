@@ -28,22 +28,23 @@ Run Platform from a clone of this repository. You need Windows, Git and [uv](htt
 ```powershell
 git clone https://github.com/medusabci/medusa-platform.git
 cd medusa-platform
-uv sync --inexact       # Python 3.13 and the locked dependencies, in .venv
-uv run src/main.py      # start MEDUSA Platform (from any folder)
+uv sync --inexact       # Python 3.13, the locked dependencies and Platform, in .venv
+uv run -m medusa_platform   # start MEDUSA Platform (from any folder)
 uv run pytest tests     # tests
 uv run ruff check       # lint: code that cannot run (undefined names, syntax errors)
 ```
 
 GitHub runs the lint and the tests on Windows on every push and pull request (`.github/workflows/tests.yml`).
 
+- **`uv sync`** installs Platform itself in editable mode: `.venv` points at `src\`, so your changes run at once. The first sync downloads hatchling to do it.
 - **`--inexact`** keeps the packages your apps use. A plain `uv sync` removes everything that is not in `uv.lock`, and apps do not declare their dependencies yet.
-- **Your own environment** (venv, conda; Python 3.13): activate it, run `uv pip install -r pyproject.toml`, then `python src/main.py`. The versions then come from the ranges in `pyproject.toml`, not from the lock.
+- **Your own environment** (venv, conda; Python 3.13): activate it, run `pip install -e .`, then `python -m medusa_platform`. The versions then come from the ranges in `pyproject.toml`, not from the lock. Any other `pip install` is refused on purpose.
 - **Where files go:**
   - Platform's internal state goes to `.runtime\`;
   - your user data goes to `~\MEDUSA\Platform\<account>\`;
   - to start with no account and fresh settings, set `MEDUSA_HOME` to an empty folder.
 - **Running it as when installed** (one "MEDUSA Platform" process in Task Manager, no console): build the launcher in [medusa-platform-exe](https://github.com/medusabci/medusa-platform-exe) and copy `medusa_platform.exe` into `.venv\Scripts\`.
-- **Apps not yet ported to this version** may expect `src\` to be the working folder: start Platform from there (`cd src`, `uv run main.py`).
+- **Apps from previous versions** don't run in this version until they are ported. Create test apps from the templates (*Create app*).
 
 
 ## Design principles

@@ -58,52 +58,52 @@ The **core** defines what an app is, how it is loaded, what interface it must im
 
 ```
 medusa-platform/
-├── src/                          ← code (read-only at runtime)
-│   ├── main.py                   ← entry point: signs in, then opens the main window
-│   ├── paths.py                  ← every runtime location (see "Where things live")
-│   ├── config_store.py           ← versioned config files (read / load / save)
-│   ├── constants.py
-│   ├── exceptions.py
-│   ├── utils.py
-│   ├── resources.py
-│   │
-│   ├── accounts_manager.py       ← MEDUSA accounts on this PC, signed-in session
-│   ├── user_session.py           ← medusabci.com session (login, licences)
-│   ├── api_client.py             ← the only HTTP client: TLS always verified,
-│   │                               timeouts, WebError (TODO P16)
-│   ├── updates_manager.py        ← Platform / app updates
-│   ├── app_manager.py            ← discovery, load, package_app(),
-│   │                               install_app_bundle()  (APP CONTRACT)
-│   │
-│   ├── acquisition/              ← LSL layer
-│   │   ├── lsl_outlet.py
-│   │   └── lsl_utils.py
-│   ├── cont_rec/                 ← continuous recording
-│   │   ├── continious_recording.py    [sic — typo in module name]
-│   │   └── new_recording.py
-│   ├── tcp/                      ← async bridge Platform ↔ child processes (Unity)
-│   │   ├── async_tcp_server.py
-│   │   └── async_tcp_client.py
-│   │
-│   ├── gui/                      ← presentation layer (PySide6)
-│   │   ├── main_window.py
-│   │   ├── background.py         ← work off the GUI thread: requests at start,
-│   │   │                           sign-in
-│   │   ├── apps_panel/           ← UI to manage apps (install, launch)
-│   │   ├── plots_panel/          ← real-time charts
-│   │   ├── log_panel/
-│   │   ├── lsl_config/
-│   │   ├── studies_panel/        ← studies (groups of recordings)
-│   │   ├── user_profile/
-│   │   ├── create_app/           ← wizard to create a new app from a template
-│   │   ├── ui_files/             ← Qt Designer .ui files
-│   │   ├── qt_widgets/           ← reusable widgets
-│   │   ├── images/, style.css, themes.py
-│   │
-│   ├── templates/                ← APP TEMPLATES (contract reference)
-│   │   ├── empty_template/
-│   │   ├── qt_template/
-│   │   └── unity_template/
+├── src/                          ← only the package is on the import path
+│   ├── medusa_platform/          ← the package (read-only at runtime)
+│   │   ├── __main__.py           ← entry point (python -m medusa_platform): signs
+│   │   │                           in, then opens the main window
+│   │   ├── paths.py              ← every runtime location (see "Where things live")
+│   │   ├── config_store.py       ← versioned config files (read / load / save)
+│   │   ├── constants.py
+│   │   ├── exceptions.py
+│   │   ├── utils.py
+│   │   ├── resources.py          ← what apps build on today; TODO P14 splits it
+│   │   │                           into the SDK
+│   │   │
+│   │   ├── accounts_manager.py   ← MEDUSA accounts on this PC, signed-in session
+│   │   ├── user_session.py       ← medusabci.com session (login, licences)
+│   │   ├── api_client.py         ← the only HTTP client: TLS always verified,
+│   │   │                           timeouts, WebError (TODO P16)
+│   │   ├── updates_manager.py    ← Platform / app updates
+│   │   ├── app_manager.py        ← discovery, load, package_app(),
+│   │   │                           install_app_bundle()  (APP CONTRACT)
+│   │   │
+│   │   ├── acquisition/          ← LSL layer
+│   │   │   ├── lsl_outlet.py
+│   │   │   └── lsl_utils.py
+│   │   ├── tcp/                  ← async bridge Platform ↔ child processes (Unity)
+│   │   │   ├── async_tcp_server.py
+│   │   │   └── async_tcp_client.py
+│   │   │
+│   │   ├── gui/                  ← presentation layer (PySide6)
+│   │   │   ├── main_window.py
+│   │   │   ├── background.py     ← work off the GUI thread: requests at start,
+│   │   │   │                       sign-in
+│   │   │   ├── apps_panel/       ← UI to manage apps (install, launch)
+│   │   │   ├── plots_panel/      ← real-time charts
+│   │   │   ├── log_panel/
+│   │   │   ├── lsl_config/
+│   │   │   ├── studies_panel/    ← studies (groups of recordings)
+│   │   │   ├── user_profile/
+│   │   │   ├── create_app/       ← wizard to create a new app from a template
+│   │   │   ├── ui_files/         ← Qt Designer .ui files, loaded at run time
+│   │   │   ├── qt_widgets/       ← reusable widgets
+│   │   │   ├── images/, style.css, themes.py
+│   │   │
+│   │   └── templates/            ← APP TEMPLATES (contract reference)
+│   │       ├── empty_template/
+│   │       ├── qt_template/
+│   │       └── unity_template/
 │   │
 │   └── accounts/<alias>/         ← the account's apps (independent Git repos) and their
 │                                   registry, apps_config.json (gitignored). Moves out
@@ -112,19 +112,22 @@ medusa-platform/
 ├── tests/                        ← pytest, key functions only (§7)
 ├── .github/workflows/tests.yml   ← CI: ruff + pytest on Windows (§7)
 ├── art/                          ← assets (in repo)
-├── pyproject.toml                ← direct dependencies, Python ==3.13.*; not a package
-│                                   until TODO P10 (tool.uv.package = false)
+├── pyproject.toml                ← direct dependencies, Python ==3.13.*; the package,
+│                                   built only in editable mode (hatchling)
 ├── uv.lock, .python-version      ← exact versions and Python: INPUT to the installer
-├── build_backend/guard.py        ← makes `pip install` fail with a clear message
+├── build_backend/guard.py        ← passes editable installs to hatchling; any other
+│                                   build (`pip install`) fails with a clear message
 ├── README.md                     ← install and developer setup
 └── .runtime/                     ← developer mode: internal state (gitignored)
 ```
 
 Platform runs in two ways only:
 - **Installed** by `medusa-installer`, which builds the environment from `uv.lock` and starts Platform through the MEDUSA launcher (`medusa-platform-exe`).
-- **Developer mode** (README): `uv sync --inexact`, then `uv run src/main.py`.
+- **Developer mode** (README): `uv sync --inexact`, then `uv run -m medusa_platform`.
 
-The launcher, `medusa_platform.exe` in the environment's `Scripts\`, runs Python inside its own process, so Task Manager shows "MEDUSA Platform" with the apps' processes nested under it. `src/main.py` makes `multiprocessing` start children through it.
+In both, `uv sync` installs Platform in editable mode: nothing is copied, the environment's import path gets `src/`, and the code runs in place. So Platform, apps, their child processes, the tests and IDEs all import `medusa_platform.…` the same way, from any folder.
+
+The launcher, `medusa_platform.exe` in the environment's `Scripts\`, runs `python -P -m medusa_platform` inside its own process, so Task Manager shows "MEDUSA Platform" with the apps' processes nested under it. The package's `__init__.py` makes `multiprocessing` start children through it, in every process that imports Platform (`multiprocessing` doesn't re-import `__main__.py` in children). `-P` keeps the folder it starts from off the import path.
 
 ### Where things live
 
@@ -148,7 +151,7 @@ The launcher, `medusa_platform.exe` in the environment's `Scripts\`, runs Python
 - **Apps are NOT code in Platform's repo.** Each app is an independent Git repo, cloned under `src/accounts/<alias>/apps/<app>/` until TODO P2 moves them. Platform discovers and orchestrates them but does not track them (`src/accounts/` is gitignored).
 - **MEDUSA accounts are logical, not OS-level.** `<alias>` is the medusabci.com account (Platform login), not the OS user. Lab members can share one OS user, each with their own settings, apps and data.
   - Platform signs in before building the main window, and each main window belongs to one account.
-  - Signing out or removing the account closes the window, and `main.py` asks for an account again. Switching accounts always needs the password.
+  - Signing out or removing the account closes the window, and `__main__.py` asks for an account again. Switching accounts always needs the password.
   - Signing in tries medusabci.com first. Without an answer, an account already used on this computer signs in with a check of the password it last signed in with online (scrypt, in `account.json`), and gets no server cookie. Its first sign-in on a computer needs internet (TODO P16).
   - Accounts are matched by their server id, so an alias changed on the web renames the account's folders.
 - **GUI decoupled by panels.** Each panel (`apps_panel`, `plots_panel`, …) is independent; `main_window` composes them. Adding a new plot type does not touch apps.
@@ -248,13 +251,14 @@ The `.zip` format is not versioned or documented (see TODO P3).
 
 ## 5. Code conventions
 
-- **PySide6 (Qt 6)** for the entire GUI. Edit UIs in Qt Designer (`.ui`), never the generated `.py`.
+- **PySide6 (Qt 6)** for the entire GUI. Edit UIs in Qt Designer (`.ui`). Platform loads them at run time (`loadUiType`), so there is no generated `.py`.
+- **Absolute imports from the package:** `from medusa_platform.x import y` or `from medusa_platform import x`. Never rely on the working folder or on `sys.path` changes.
 - **`asyncio`** for TCP, Qt threads for anything that touches the UI. Do not mix event loops.
 - **Locations only through `paths.py`.** No path strings and nothing relative to the working folder.
   - Files shipped with the code: `paths.resource('gui/ui_files/x.ui')`.
   - Everything else: the semantic functions (`account_dir()`, `recordings_dir()`, `settings_dir()`…).
   - Use `pathlib`; never concatenate strings with `\` or `/`.
-  - Never assume Windows outside the points where Platform interacts with the OS. They will live in `system.py` (TODO P10).
+  - Never assume Windows outside the points where Platform interacts with the OS. They will live in `system.py` (TODO P10 step 2).
 - **HTTP only through `api_client`**, never `requests` or `urllib` directly.
   - Certificate verification can't be turned off, and every request has a timeout. Passing `verify=` or `timeout=None` raises.
   - Every failed request raises an `api_client.WebError` subclass, whose `str()` is a message for the user (what happened and what to do) and whose `details` are for the log.
@@ -312,10 +316,10 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
 
 ## 8. Distribution and release
 
-Platform is **NOT a pip package**: `pip install` and `uv build` fail on purpose (`build_backend/guard.py`). A release is a tag plus a GitHub release, and the installer downloads that tag's source.
+Platform is a package only so that `uv sync` can install it in editable mode (§2). It is **not a pip package**: every other build fails on purpose (`build_backend/guard.py`), so `pip install .`, `pip install medusa-platform` and `uv build` stop with a message pointing to the installer and developer mode. `pip install -e .` works, because a build backend can't tell which tool asks. A release is a tag plus a GitHub release, and the installer downloads that tag's source.
 
 1. **Dependencies:** change `pyproject.toml` (direct imports only), run `uv lock`, and commit both. `uv lock --upgrade` moves to newer versions; nothing changes them otherwise.
-2. **Version:** calver, `vYYYY.M.P`, in `pyproject.toml` (`2027.0.0.dev0` today). TODO P10 replaces the `version` file and `constants.PLATFORM_MAJOR` with the package metadata, and TODO P15 the release flow.
+2. **Version:** calver, `vYYYY.M.P`, in `pyproject.toml` (`2027.0.0.dev0` today). TODO P10 step 2 replaces the `version` file and `constants.PLATFORM_MAJOR` with the package metadata, and TODO P15 the release flow.
 3. **Tag and GitHub release.**
 4. **Launcher and installer:** they are released separately, only when they change (`medusa-platform-exe`, `medusa-installer`, signed with the UVa certificate).
 
@@ -328,11 +332,8 @@ Any change in `pyproject.toml`, `uv.lock`, the folder layout or the entry point 
 - **A plain `uv sync` removes the packages only apps use** (mne, pyriemann…), because apps don't declare dependencies yet. Use `uv sync --inexact` until TODO P2; `uv run` never removes packages.
 - **The kernel is pinned to 1.x** (`medusa-kernel>=1.4,<2`) because the code still uses its 1.x API. TODO P12 moves to 2.x.
 - **Apps still live in `src/accounts/<alias>/apps/`** and are imported by module name (`accounts.<alias>.apps.<app>`), also in their child processes. Do not move them until TODO P2's loader exists.
-- **Unported apps assume the working folder is `src/`** (`'gui/images/…'`, `os.getcwd() + '/../config/'`).
-  - Platform itself starts from any folder. To run such apps, start it from `src/` until they are ported (TODO P14).
-  - `dream` also uses the deleted `constants.IMG_FOLDER`.
-- **`gui_utils.get_icon()` rewrites SVG files in `src/gui/images/icons/svg/`** to recolor them, so they show up as modified in Git. Restore them with `git checkout`; TODO P11 replaces it with medusa-style.
-- **Typo `cont_rec/continious_recording.py`** (should be *continuous*). Do not touch without coordination — imported in many places. Renaming candidate, see TODO P9.
+- **Apps from previous versions don't run in vNext until they are ported** (TODO principle 1, P14, P2). They import Platform's old top-level modules (`resources`, `constants`, `gui`…), which are now `medusa_platform.…`, and some assume the working folder is `src/`. Apps created from the templates are the test apps meanwhile.
+- **`gui_utils.get_icon()` rewrites SVG files in `src/medusa_platform/gui/images/icons/svg/`** to recolor them, so they show up as modified in Git. Restore them with `git checkout`; TODO P11 replaces it with medusa-style.
 - **App loader without validation.** Any folder with `main.py` passes. A malformed app can break the loading of others if not isolated.
 - **Apps without real `requirements.txt`** (empty or with a single orphan dep). Apps depend implicitly on whatever Platform's installer has installed. See TODO P2.
 - **`app/` vs `app_dev/` convention by naming, no metadata.** Easy to mix changes by accident. See TODO P2.
@@ -351,17 +352,17 @@ Before touching code:
    git -C medusa-platform branch --show-current
    ```
 2. **Does the task affect an app?** If it is app code, it is NOT committed here — commit in that app's repo (`src/accounts/<alias>/apps/*/` are independent repos). If it is the contract / loader / template, yes commit here.
-3. **Touching `app_manager.py` or `accounts_manager.py`?** They are the microkernel's entry points to apps. A change can break ALL apps simultaneously. Test with at least 2 real apps before pushing.
-4. **Touching the TCP protocol (`src/tcp/`)?** Look at every app with `unity-src/`: the contract lives on both sides. Incompatible changes require recompiling builds.
+3. **Touching `app_manager.py` or `accounts_manager.py`?** They are the microkernel's entry points to apps. A change can break ALL apps simultaneously. Test with apps created from at least 2 templates before pushing.
+4. **Touching the TCP protocol (`src/medusa_platform/tcp/`)?** Look at every app with `unity-src/`: the contract lives on both sides. Incompatible changes require recompiling builds.
 5. **Touching `pyproject.toml` / `uv.lock`, folder layout, or entry point?** Coordinate with `medusa-installer` (and `medusa-platform-exe` for the entry point) before release.
-6. **Touching a template (`src/templates/`)?** Affects future apps, not retroactively. Document in CHANGELOG.
-7. **GUI:** edit `.ui` with Qt Designer, regenerate the `.py` with `pyside6-uic`. Never edit the `.py` by hand.
+6. **Touching a template (`src/medusa_platform/templates/`)?** Affects future apps, not retroactively. Document in CHANGELOG.
+7. **GUI:** edit `.ui` files with Qt Designer. Platform loads them at run time, so there is nothing to regenerate.
 8. **Environment:** `uv sync --inexact` after pulling (README, *Developer setup*).
 9. **Minimum smoke test before commit:**
-   - Boot Platform with `uv run src/main.py`. It works from any folder; start it from `src/` to run unported apps.
+   - Boot Platform with `uv run -m medusa_platform`, from any folder.
    - Or run it as installed: `.venv\Scripts\medusa_platform.exe`, the launcher built in `medusa-platform-exe`.
    - Sign in with a test account.
-   - Launch a `qt_template` app and a `unity_template` one.
+   - Launch an app created from the Qt template and one from the Unity template (apps from previous versions don't run until ported, §10).
    - Verify that LSL streams flow and that something gets recorded in `~\MEDUSA\Platform\<alias>\recordings\`.
    - If the change touches start-up, sign-in, apps or anything that talks to a server, repeat it with the network off. Platform must start at once, with no errors, and an app must run and record (TODO principle 7).
    - With the launcher, Task Manager shows one "MEDUSA Platform" entry with the app nested, and no console appears.

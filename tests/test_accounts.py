@@ -2,11 +2,11 @@
 
 import pytest
 
-import api_client
-import config_store
-import constants
-import paths
-from accounts_manager import AccountsManager
+from medusa_platform import api_client
+from medusa_platform import config_store
+from medusa_platform import constants
+from medusa_platform import paths
+from medusa_platform.accounts_manager import AccountsManager
 
 EMAIL = 'alice@example.org'
 PASSWORD = 'correct horse battery'
