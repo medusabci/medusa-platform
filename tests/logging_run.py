@@ -42,7 +42,8 @@ if __name__ == '__main__':
     logs.configure()
     errors.catch_uncaught()
     logging.getLogger('test.main').info('from the main process')
-    logs.panel_line('shown in the log panel', style='warning')
+    logs.get_logger('test.main').warning('shown in the log panel',
+                                         show=True)
 
     thread = threading.Thread(target=fail_in_thread, name='worker')
     thread.start()

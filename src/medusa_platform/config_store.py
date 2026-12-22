@@ -12,7 +12,7 @@ another version (including none).
   ValueError for an unusable file and never modifies it.
 - load() is for Platform's own config files and never fails because of their
   content: an unusable file is renamed to <name>.bak and replaced by the
-  defaults. Keys missing from a file are taken from the defaults, so adding a
+  defaults, and the user is told (the log panel). Keys missing from a file are taken from the defaults, so adding a
   setting never resets the others.
 
 There is no migration code: bump a config's version when its old files can no
@@ -24,6 +24,10 @@ import json
 import os
 import tempfile
 from pathlib import Path
+
+from medusa_platform import logs
+
+logger = logs.get_logger(__name__)
 
 VERSION_KEY = 'config_version'
 
@@ -67,7 +71,7 @@ def read(path, version):
     return data
 
 
-def load(path, defaults, version, on_reset=None):
+def load(path, defaults, version):
     """Reads one of Platform's own config files, never failing because of its
     content.
 
@@ -80,8 +84,6 @@ def load(path, defaults, version, on_reset=None):
         the file does not have. It is never modified.
     version: int
         Expected format version.
-    on_reset: callable, optional
-        Called with a message for the user when an unusable file is reset.
 
     Returns
     -------
@@ -98,9 +100,8 @@ def load(path, defaults, version, on_reset=None):
         # Unusable file: keep it as a backup and use the defaults
         backup = path.with_name(path.name + '.bak')
         os.replace(path, backup)
-        if on_reset is not None:
-            on_reset('%s. It was reset to defaults; the previous file was '
-                     'kept as %s.' % (e, backup.name))
+        logger.warning('%s. It was reset to defaults; the previous file '
+                       'was kept as %s.', e, backup.name, show=True)
     return content
 
 

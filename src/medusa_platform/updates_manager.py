@@ -7,9 +7,7 @@ from PySide6.QtWidgets import *
 
 class UpdatesManager:
 
-    def __init__(self, medusa_interface):
-        # Attributes
-        self.medusa_interface = medusa_interface
+    def __init__(self):
         # Platform's releases, set by main_window when fetch_platform_versions
         # answers. The kernel is updated only with Platform releases (uv.lock)
         self.platform_versions_info = None

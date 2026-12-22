@@ -54,11 +54,16 @@ extend-exclude = ["src/accounts"]
 # out of place, invalid comparisons. No print(): Platform logs (logs.py). No
 # bare `except:`, no swallowed exception, and no `except Exception` except at
 # the catch points, marked `# noqa: BLE001`: errors rise (errors.py, TODO.md
-# P18). Style rules are added as P11-P14 rewrite the code (TODO.md P6).
-select = ["E9", "F63", "F7", "F82", "T20", "E722", "S110", "BLE001"]
+# P18). One way to get a logger: logs.get_logger(__name__). Style rules are
+# added as P11-P14 rewrite the code (TODO.md P6).
+select = ["E9", "F63", "F7", "F82", "T20", "E722", "S110", "BLE001", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"logging.getLogger".msg = "Use logs.get_logger(__name__), whose records can reach the log panel (show=True)"
 
 [tool.ruff.lint.per-file-ignores]
 # Scripts for developers, run from a console
 "tools/*" = ["T20"]
-# TODO P14: the templates log through the SDK
-"src/medusa_platform/templates/*" = ["T20"]
+# The log itself, and the tests of the log
+"src/medusa_platform/logs.py" = ["TID251"]
+"tests/*" = ["TID251"]

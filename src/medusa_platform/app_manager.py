@@ -1,11 +1,10 @@
 # BUILT-IN MODULES
 import glob
 import json
+import logging
 import os
 import shutil
 import tempfile
-import threading
-import time
 import zipfile
 from datetime import datetime
 from io import BytesIO
@@ -15,17 +14,23 @@ from cryptography.fernet import Fernet
 from jinja2 import Template
 
 # INTERNAL MODULES
-from medusa_platform import constants
+from medusa_platform import constants, logs
 from medusa_platform import exceptions
 from medusa_platform import paths
+
+logger = logs.get_logger(__name__)
+
+# shutil.make_archive() logs each file it adds to an app bundle. A plain
+# logger: package_app() adds a handler to it
+_archive_logger = logging.getLogger(__name__ + '.archive')  # noqa: TID251
+_archive_logger.setLevel(logging.INFO)
 
 
 class AppManager:
 
-    def __init__(self, accounts_manager, medusa_interface):
+    def __init__(self, accounts_manager):
         # Get installed apps
         self.accounts_manager = accounts_manager
-        self.medusa_interface = medusa_interface
         # TODO P2: installed and workspace apps, imported as medusa_apps.<id>
         account = self.accounts_manager.account
         legacy_account_dir = paths.legacy_account_dir(account)
@@ -151,25 +156,7 @@ class AppManager:
         self.apps_dict[info['id']] = info
         self.update_apps_file()
 
-    # def package_app(self, app_key, included_files, output_path, logger,
-    #                 progress_dialog):
-    #     # Get input dir
-    #     input_dir = '%s/%s' % (self.apps_folder, app_key)
-    #     # Get number of files in directory and subdirectories
-    #     n_files = sum(len(files) for _, _, files in os.walk(input_dir))
-    #     n_files += sum(len(dirnames) for _, dirnames, _ in os.walk(input_dir))
-    #     # Start event listener
-    #     th = threading.Thread(target=self.package_event_listener,
-    #                           args=(n_files, logger, progress_dialog))
-    #     th.start()
-    #     # Start packaging
-    #     shutil.make_archive(base_name=output_path,
-    #                         format='zip',
-    #                         root_dir=input_dir,
-    #                         logger=logger)
-    #     th.join()
-
-    def package_app(self, app_key, included_files, output_path, logger,
+    def package_app(self, app_key, included_files, output_path,
                     progress_dialog):
         """ Packages the app into a zip file using a temporary directory to
         ensure only selected files are included.
@@ -208,20 +195,17 @@ class AppManager:
                         os.makedirs(parent_dir, exist_ok=True)
                     shutil.copy2(src, dst)
 
-            # 3. Create the archive
+            # 3. Create the archive. The progress dialog shows each file
+            # that shutil adds, from 40% to 90%
             progress_dialog.update_value(40)
             progress_dialog.update_action("Creating app bundle...")
-
-            # Start event listener
-            th = threading.Thread(target=self.package_event_listener,
-                                  args=(total_items, logger, progress_dialog))
-            th.start()
-            # Start packaging
-            shutil.make_archive(base_name=output_path,
-                                format='zip',
-                                root_dir=temp_dir,
-                                logger=logger)
-            th.join()
+            to_dialog = _ArchiveProgress(progress_dialog, total_items, 40, 90)
+            _archive_logger.addHandler(to_dialog)
+            try:
+                shutil.make_archive(base_name=output_path, format='zip',
+                                    root_dir=temp_dir, logger=_archive_logger)
+            finally:
+                _archive_logger.removeHandler(to_dialog)
             progress_dialog.update_value(90)
 
         except Exception:
@@ -239,26 +223,6 @@ class AppManager:
             progress_dialog.update_action('Finished!')
             progress_dialog.update_value(100)
             progress_dialog.finish()
-
-    def package_event_listener(self, n_files, logger, progress_dialog):
-        try:
-            # Read logger events
-            progress_dialog.update_action('Creating app bundle...')
-            progress_init_value = progress_dialog.progress_bar.value()
-            left_pct = 90 - progress_init_value
-            num_files_packaged = 0
-            while num_files_packaged < n_files:
-                time.sleep(0.1)
-                while not logger.handlers[0].queue.empty():
-                    num_files_packaged += 1
-                    progress_dialog.update_log(
-                        logger.handlers[0].queue.get().getMessage())
-                    progress_dialog.update_value(
-                        int(progress_init_value +
-                            (num_files_packaged / n_files * left_pct)))
-        except Exception:
-            progress_dialog.update_action('Packaging failed')
-            raise
 
     def latest_versions_request(self):
         """A function that asks the market for the latest version of each
@@ -285,9 +249,9 @@ class AppManager:
                 # happen if the app is deleted from the market.
                 self.apps_dict[app_id]['update'] = False
                 self.apps_dict[app_id]['update-version'] = None
-                self.medusa_interface.log(
-                    f"{app_info['name']} is no longer in the market. It keeps "
-                    f"working, without updates.", style='warning')
+                logger.warning('%s is no longer in the market. It keeps '
+                               'working, without updates.',
+                               app_info['name'], show=True)
                 continue
             # Check if an update is available
             curr_version = app_info['version']
@@ -310,3 +274,21 @@ class AppManager:
         self.update_apps_file()
 
 
+class _ArchiveProgress(logging.Handler):
+    """Shows in a progress dialog each file that shutil.make_archive() adds,
+    moving its bar from `start` to `end`."""
+
+    def __init__(self, progress_dialog, n_files, start, end):
+        super().__init__()
+        self.progress_dialog = progress_dialog
+        self.n_files = max(n_files, 1)
+        self.start = start
+        self.end = end
+        self.added = 0
+
+    def emit(self, record):
+        self.added += 1
+        self.progress_dialog.update_log(record.getMessage())
+        done = min(self.added / self.n_files, 1)
+        self.progress_dialog.update_value(
+            int(self.start + done * (self.end - self.start)))

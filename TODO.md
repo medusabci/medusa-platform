@@ -838,8 +838,8 @@ Generic live-update needs go upstream. That means a kernel mirror for incrementa
 **Proposed solution**
 
 `medusa_platform.sdk` is the only Platform namespace apps may import, with an explicit `__all__`:
-- `App` (today `AppSkeleton`): the lifecycle (`main`, `process_event`, `handle_exception`, …), app and run states, data access as kernel `Signal`s from the `Recorder` buffers, and `save_recording()` building a `medusa.core.Recording`.
-- `MedusaInterface`: logging, errors and state changes sent back to Platform.
+- `App` (today `AppSkeleton`): the lifecycle (`main`, `process_event`, `stop_on_error`, …), app and run states, data access as kernel `Signal`s from the `Recorder` buffers, and `save_recording()` building a `medusa.core.Recording`.
+- `MedusaInterface`: the app's state changes sent back to Platform. Since P18, messages and errors are log records (`show=True`, `errors.py`), which reach Platform from any process. One option: the app writes its state to the shared memory it already has, and the window watches it, so `MedusaInterface` goes.
 - `AppState` / `RunState` enums, replacing the int constants in `constants.py`.
 - `TCPServer` / `TCPClient`, with the protocol unchanged.
 - GUI helpers for apps: `application()` (themed child `QApplication`, P11), `dialogs` (info / warning / error / confirm), `NotificationStack`, and the channel-selection widget.
@@ -867,6 +867,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 - [ ] Test the `TCPServer` ↔ `TCPClient` round trip in one process, since the protocol is now SDK API that existing `unity/` builds rely on (P6).
 - [ ] Write an SDK reference and a porting guide (1.x app → vNext: the P12 import table plus this entry) in `medusa-docs`.
 - [ ] Open a mirror entry in each app repo: port to SDK + kernel 2.0, and collapse the `_dev` folders into branches (P2).
+- [ ] `resources.SaveFileDialog` shows its file-name hints in dialogs of its own: it runs in the app's process, where a dialog of the main window could open behind it. Decide where an app's hints show, and make it raise them like the rest (P18).
 - [ ] The create-app wizard: the "Empty project" template has never had code, only `icon.png` (since `dbac31f`), so an app created from it can't start ("No module named 'accounts.<alias>.apps.<app>.main'", found in P18's smoke test). Give it a minimal runnable app on the SDK, or remove the option. Also select a template by default: with none selected, OK fails.
 
 **Dependencies**
@@ -1268,7 +1269,7 @@ About 830 lines go, and `errors.py`, `logs.py`, the boundaries and the watcher a
 - raise a `PlatformError` with a clear message for a problem the user can fix; let anything else raise;
 - `errors.report()` where an error is caught on purpose;
 - `with errors.boundary('…'):` where carrying on is right;
-- `logging.getLogger(__name__)` to log.
+- `logger = logs.get_logger(__name__)` to log, with `show=True` for what the user must read (step 4).
 
 Both modules stay small enough to read in one sitting (`errors.py` has 220 lines with its comments, `logs.py` 140), with the whole rule for dialogs and the log panel in one function, `errors.opens_dialog()`. A traceback then points at the line that failed, once, and a debugger stops there: no wrapper reports the error somewhere else and continues.
 
@@ -1315,6 +1316,24 @@ The `ValueError`s left in the code are checks of the code itself (an unknown sta
 - [x] Test (key function): an exception that leaves an app's code stops the app, reaches the main window as "The app has stopped", and calls `stop_on_error()`.
 - [x] Smoke test: an app that raises, an app killed from Task Manager, a broken panel, a hint, and an error repeated by a timer (2026-12-22).
 
+*Step 4 — Logging is the only way to say anything.* `MedusaInterface` was a fourth way to tell the user something (with `print_log`, `logs.panel_line` and the error reports), with its own messages in the queue the log records and the reports already used, and it was passed through about 15 constructors almost only to write a line.
+- [x] One logger per module, in Platform and in apps: `logger = logs.get_logger(__name__)`, a standard logger (a `logging.LoggerAdapter`) whose calls also take `show=True` for what the user must read. The level says how serious it is, and `show`, who reads it. `line='…'` names a shown line that updates in place, and `style={…}` gives it its own CSS (the Unity template's italics). Ruff's `TID251` bans `logging.getLogger` outside `logs.py`, so there is one way to get a logger. The main window shows the shown records and the errors in its own thread (`logs.show_in`, a queued Qt signal), from any thread of the main process or an app's. What is logged while the window is built shows once it is open. `MEDUSA_LOG_LEVEL` can only add detail (`DEBUG`), so it never hides a shown line.
+- [x] `config_store.load()` tells the user itself when it resets a damaged file, and its `on_reset` callback is gone. A damaged GUI config no longer stops Platform from starting: `load_gui_config` turned the reset into an exception, outside any catch point, because the log panel didn't exist yet.
+- [x] The log panel has one rule: the level gives the colour, and the same line again updates the last one ("… (x3)"), for every line. It replaces `mode='replace'` and the collapse that only errors had. A replaced line that wrapped on screen is now removed whole, and a message's text is escaped, so a `<…>` in it shows.
+- [x] Errors are log records that carry their `Report`. A filter gives the file and the console the 1st, 10th, 100th… repeat, and the window gets every one, to count them. `errors.use_queue()`, `INFO_REPORT` and `logs.panel_line()` are gone.
+- [x] `MedusaInterface` keeps only the app's state (`app_state_changed`, `run_state_changed`). `log` is gone, and so are `plot_state_changed`, which nothing called and which shared its message type with `run_state_changed`, and `undocked_plots_window_closed`. The listener handles three message types instead of six. `GuiMainClass.print_log` and `print_in_panel` are gone.
+- [x] `medusa_interface` is no longer passed to what only used it to log: the app manager, the updates manager, the log, plots and studies panels, the 13 plot classes and their worker, the session runner, the app's LSL worker, and the apps' settings windows (`BasicConfigWindow`, the Unity template's `Config`). The 23 calls (15 `medusa_interface.log`, 8 `print_log`) and the templates' 3 use `show=True` now, and the obsolete notes in `exceptions.py` about exceptions crossing processes are gone.
+- [x] Test (key function): what an app's process logs for the user reaches the log panel through the queue, with its own style, a repeat counted and a named line updated in place. The test of an app's error reads it as a log record.
+- [x] Audit of everything that tells the user something, after the change:
+  - Every error the user sees goes through `errors`, so it is also in the file and the panel. Ten dialogs opened directly, and none was logged: the failed install and update check (which now say what failed, "Couldn't install the app. …"), a session plan's missing app, the channel-selection files (6), the plots without an LSL stream, an account whose files can't be removed, and closing Platform or a progress dialog too early. They raise a `PlatformError` now. An expired session while installing keeps its own dialog, for its "Sign in again" button, and logs its line.
+  - Bug from step 2: a hint raised in a dialog's `accept()` read "Error calling Python override of QDialog::accept(): Enter the app's id." when the OK button of its `.ui` file or the Enter key called it, because PySide changes the text. `errors.describe()` uses the message as raised (`PlatformError.message`). Test (key function), against PySide itself.
+  - Recoveries the user didn't know about tell them, in one record with the traceback (`logger.warning(…, exc_info=True, show=True)`): an app's settings that don't fit its reloaded code, and a tab of the saved plots that can't be loaded (which showed a dialog instead).
+  - The TCP server's loops logged their errors and ended silently, also an app's own error in `on_data_received`. They rise to the hooks now, which report them. The server stops cleanly (it joins its loops before closing), so this doesn't fire on a normal stop. The Python client, which Platform doesn't use, keeps its logging: its `stop()` closes the selector while its loop may still run.
+  - The listener of the apps' messages reports its failures. It only logged them, because reports went through its own queue.
+  - Packaging an app used a logger as a progress channel: each packaging added another handler to the logger "package_app", and a thread waited for exactly one record per file, so a different count hung it. A handler now passes shutil's records to the progress dialog only while the archive is written.
+  - The Unity template logs instead of `print()` (14 calls), and the templates are linted with the rest (`T20`). Two unused module loggers went.
+- [x] Smoke test (2026-12-22).
+
 **Dependencies**
 
 - P10 (the package). It comes before P11–P17, so everything they rewrite follows these rules.
@@ -1325,6 +1344,9 @@ The `ValueError`s left in the code are checks of the code itself (an unknown sta
 - During a run, a dialog opens only for what the experimenter does in Platform (an error in the GUI thread) and for the app stopping. Platform's own problems go to the log panel as they happen, and are summed up when the run ends.
 - Where an error shows is decided by the thread where it happened, not by marking the methods the user triggers (2026-12-22). Two alternatives were rejected: detecting user input in the application object (PySide reports some slot errors after the event's delivery, PYSIDE-2900, so it can't tell; and it costs about 1.3 µs per event), and a `@user_action` decorator on each such method (a marker on 60–80 methods, close to the decorator this entry removes). Repeats are counted, not timed: a time gap can't tell a timer from a person.
 - The old error handling is removed everywhere in this entry, also in the plots, the studies and the app base class, which P13, P17 and P14 rewrite (102 of its 232 uses). There, only the removal is done now, and the messages wait for the rewrite. Keeping the decorator until then would mean two systems for months.
+- A dialog shows an error only through `errors` (step 4), so that every error the user sees is also in the log file and the panel. Questions (confirmations) and results ("X is up to date") are not errors and stay direct.
+- Logging is the only way to say anything (step 4), instead of a messenger object passed to each component. It is standard Python, which app developers already know, and it works in any module, thread or process. Keeping `medusa_interface.log` as a thin wrapper over the same records was rejected: a second name for one thing, and the object still passed through every constructor.
+- One logger per module, and the audience is a keyword (`show=True`), because how serious a message is and who reads it are independent (step 4). Rejected: the level deciding the audience (support needs `info` in the file without filling the panel, and developer warnings would reach the user), a second logger for the user (`logs.user`, then `logger.user`: two forms to remember, and the file lost which module wrote a shown line), `logging.setLoggerClass` (a standard call accepting a keyword it doesn't have surprises readers, and it depends on import order), and module functions that find their caller on the stack (hidden magic).
 - During a run, every problem appears in the log panel as it happens. When the run ends, one more line summarises them ("3 problems during this run, see above"), because the experimenter watches the participant, not the panel, and the lines scroll away among the normal ones. The summary is a log panel line, not a dialog, so a session plan that starts the next run by itself is not held up.
 
 ---

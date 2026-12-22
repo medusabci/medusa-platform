@@ -2,11 +2,12 @@
 import subprocess, os
 import multiprocessing as mp
 # MEDUSA modules
-from medusa_platform import constants
+from medusa_platform import constants, logs
 from medusa_platform.tcp.async_tcp_server import TCPServer
 # APP MODULES
 from .app_constants import *
 
+logger = logs.get_logger(__name__)
 
 class AppController(TCPServer):
 
@@ -38,7 +39,6 @@ class AppController(TCPServer):
 
     def __init__(self, callback, app_settings, run_state):
         # Parameters
-        self.TAG = '[apps.dev_app_unity.AppController]'
         self.callback = callback
         self.app_settings = app_settings
         self.run_state = run_state
@@ -69,32 +69,32 @@ class AppController(TCPServer):
 
     # --------------- SEND MESSAGES TO UNITY --------------- #        
     def send_parameters(self):
-        print(self.TAG, "Setting parameters...")
+        logger.info('Sending the settings to Unity')
         msg = dict()
         msg["event_type"] = "setParameters"
         msg["updates_per_min"] = self.app_settings.run_settings.updates_per_min
         self.send_command(msg)
 
     def play(self):
-        print(self.TAG, "Play!")
+        logger.info('Play')
         msg = dict()
         msg["event_type"] = "play"
         self.send_command(msg)
 
     def pause(self):
-        print(self.TAG, "Pause!")
+        logger.info('Pause')
         msg = dict()
         msg["event_type"] = "pause"
         self.send_command(msg)
 
     def resume(self):
-        print(self.TAG, "Resume!")
+        logger.info('Resume')
         msg = dict()
         msg["event_type"] = "resume"
         self.send_command(msg)
 
     def stop(self):
-        print(self.TAG, "Stop!")
+        logger.info('Stop')
         msg = dict()
         msg["event_type"] = "stop"
         self.send_command(msg)
@@ -106,7 +106,7 @@ class AppController(TCPServer):
     # --------------------- ABSTRACT METHODS -------------------- #
     def on_server_up(self):
         self.server_state.value = SERVER_UP
-        print(self.TAG, "Server is UP!")
+        logger.info('The server is up')
     
     def send_command(self, command_dict, client_addresses=None):
         """ Stores a dict command in the TCP server's buffer to send it in the
@@ -139,19 +139,19 @@ class AppController(TCPServer):
         if msg["event_type"] == "waiting":
             # Unity is UP and waiting for the parameters
             self.unity_state.value = UNITY_UP
-            print(self.TAG, "Unity app is opened.")
+            logger.info('Unity is open')
         elif msg["event_type"] == "ready":
             # Unity is READY to start
             self.unity_state.value = UNITY_READY
             self.run_state.value = constants.RUN_STATE_READY
-            print(self.TAG, "Unity app is ready.")
+            logger.info('Unity is ready')
         elif msg["event_type"] == "close":
             # Unity has closed the client
             self.unity_state.value = UNITY_FINISHED
-            print(self.TAG, "Unity closed the client")
+            logger.info('Unity closed the client')
         elif msg["event_type"] == "request_samples":
             # Process the message using the App callback
             self.callback.process_event(msg)
         else:
-            print(self.TAG, "Unknown message in 'on_data_received': " +
-                  msg["event_type"])
+            logger.warning('Unknown message from Unity: %s',
+                           msg["event_type"])

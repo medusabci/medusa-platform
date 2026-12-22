@@ -4,7 +4,7 @@ import multiprocessing as mp
 import webbrowser
 
 # EXTERNAL MODULES
-from PySide6.QtCore import QByteArray, QTimer
+from PySide6.QtCore import QByteArray, QTimer, Qt, Signal
 from PySide6.QtGui import *
 
 # MEDUSA
@@ -27,7 +27,7 @@ from medusa_platform.gui.user_profile import user_profile
 from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui.qt_widgets.dialogs import *
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 # Load the .ui file
 gui_main_user_interface = loadUiType(
@@ -42,6 +42,9 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     The window belongs to the account signed in to accounts_manager. Signing
     out or removing the account closes it (see __main__.py).
     """
+    # A log record the user must see (logs.show_in), from any thread
+    record_to_show = Signal(object)
+
     def __init__(self, accounts_manager):
         QMainWindow.__init__(self)
 
@@ -55,12 +58,19 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.app_state = mp.Value('i', constants.APP_STATE_OFF)
         self.run_state = mp.Value('i', constants.RUN_STATE_READY)
 
-        # # Medusa interface
+        # What the user must see (logs.py): lines for the log panel and
+        # errors, from any thread of this process or an app's. Queued, so
+        # they reach show_record() in this thread, and what is logged while
+        # the window is built shows once it's open
+        self.record_to_show.connect(self.show_record,
+                                    type=Qt.QueuedConnection)
+        logs.show_in(self.record_to_show.emit)
         # Errors (errors.py): what show_error() and watch_app() remember
-        self.last_error_key = None     # The error on the last panel line
         self.app_failure_shown = False
         self.problems_in_run = set()   # Errors shown only in the log panel
         self.run_was_in_progress = False
+        # The queue the apps' processes share with this window: their log
+        # records, and their state (resources.MedusaInterface)
         self.interface_queue = self.MedusaInterfaceQueue()
         self.medusa_interface_listener = None
         self.set_up_medusa_interface_listener(self.interface_queue)
@@ -69,8 +79,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         splash_screen.set_state(25, '')
 
         # Load version and instantiate updates manager
-        self.updates_manager = updates_manager.UpdatesManager(
-            self.medusa_interface)
+        self.updates_manager = updates_manager.UpdatesManager()
 
         # Signed-in account
         self.accounts_manager = accounts_manager
@@ -120,16 +129,13 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         splash_screen.hide()
         self.show()
         if self.accounts_manager.signed_in_offline:
-            self.medusa_interface.log(
+            logger.warning(
                 'Signed in without internet. Installing apps from the market '
-                'will ask you to sign in again.', style='warning')
+                'will ask you to sign in again.', show=True)
         # Requests Platform makes on its own run in the background, so the
         # window never waits for the network (TODO P16)
         background.run(self.updates_manager.fetch_platform_versions,
                        self.on_platform_versions, parent=self)
-        # From now on this window shows the errors of this process, as it
-        # does with the apps' (errors.py)
-        errors.use_queue(self.interface_queue)
         self.app_watch_timer = QTimer(self)
         self.app_watch_timer.timeout.connect(self.watch_app)
         self.app_watch_timer.start(500)
@@ -187,14 +193,9 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         }
 
     def load_gui_config(self):
-        resets = []
         self.gui_config = config_store.load(
             self.accounts_manager.config_file(constants.GUI_CONFIG_FILE),
-            self.default_gui_config(), constants.GUI_CONFIG_VERSION,
-            on_reset=resets.append)
-        if resets:
-            # The log panel does not exist yet
-            raise exceptions.IncorrectSettingsConfig(resets[0])
+            self.default_gui_config(), constants.GUI_CONFIG_VERSION)
 
     def save_gui_config(self):
         # Update values
@@ -252,8 +253,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                 errors.report(error, doing=doing)
 
     def set_up_apps(self):
-        self.apps_manager = app_manager.AppManager(
-            self.accounts_manager, self.medusa_interface)
+        self.apps_manager = app_manager.AppManager(self.accounts_manager)
         self.set_up_apps_panel()
         background.run(self.apps_manager.latest_versions_request(),
                        self.on_app_versions, parent=self)
@@ -276,9 +276,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                 isinstance(error, (api_client.Offline, api_client.TimedOut)):
             return
         if isinstance(error, api_client.WebError):
-            self.medusa_interface.log(
-                f"Couldn't check for {what} updates. {error}",
-                style='warning')
+            logger.warning("Couldn't check for %s updates. %s", what,
+                           error, show=True)
             return
         raise error
 
@@ -297,10 +296,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def set_up_medusa_interface_listener(self, interface_queue):
         self.medusa_interface_listener = self.MedusaInterfaceListener(
             interface_queue)
-        self.medusa_interface_listener.msg_signal.connect(
-            self.print_log)
-        self.medusa_interface_listener.report_signal.connect(
-            self.show_error)
         self.medusa_interface_listener.app_state_changed_signal.connect(
             self.on_app_state_changed)
         self.medusa_interface_listener.run_state_changed_signal.connect(
@@ -324,7 +319,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                      for r in self.gui_config['splitter_2_ratio']])
             # Panel widget
             self.studies_panel_widget = studies_panel.StudiesPanelWidget(
-                self.medusa_interface,
                 self.accounts_manager.config_file(constants.STUDIES_CONFIG_FILE),
                 paths.data_dir(self.accounts_manager.account),
                 paths.studies_dir(self.accounts_manager.account),
@@ -383,7 +377,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def set_up_log_panel(self):
         # Instantiate Log layout
         self.log_panel_widget = log_panel.LogPanelWidget(
-            self.medusa_interface,
             paths.data_dir(self.accounts_manager.account),
             self.theme_colors)
         # Clear layout
@@ -406,8 +399,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Load last config (if available)
         self.lsl_config = config_store.load(
             self.accounts_manager.config_file(constants.LSL_CONFIG_FILE),
-            self.default_lsl_config(), constants.LSL_CONFIG_VERSION,
-            on_reset=lambda msg: self.print_log(msg, style='warning'))
+            self.default_lsl_config(), constants.LSL_CONFIG_VERSION)
         # Connect to the saved streams
         working_lsl_streams = list()
         try:
@@ -430,30 +422,26 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                         break
                     # Check sample rate
                     if lsl_stream.fs <= 0:
-                        self.print_log(
-                            f"Stream '{lsl_stream.lsl_name}': "
-                            "the sample rate is not defined. This may "
-                            "affect processing and timeouts that require a "
-                            "fixed sampling rate", style='warning')
+                        logger.warning(
+                            "Stream '%s': its sample rate is not defined. "
+                            "Processing that needs a fixed rate may not "
+                            "work.", lsl_stream.lsl_name, show=True)
                     working_lsl_streams.append(lsl_stream)
-                    self.print_log(f"Stream '{lsl_stream.medusa_uid}': "
-                                   f"connected")
-                except exceptions.LSLStreamNotFound as e:
-                    self.print_log('No match for LSL stream "%s"' %
-                                   lsl_stream_info_dict['medusa_uid'],
-                                   style='warning')
+                    logger.info("Stream '%s': connected",
+                                lsl_stream.medusa_uid, show=True)
+                except exceptions.LSLStreamNotFound:
+                    logger.warning('No match for LSL stream "%s"',
+                                   lsl_stream_info_dict['medusa_uid'], show=True)
                     continue
                 except exceptions.UnspecificLSLStreamInfo as e:
-                    self.print_log('%s. Disable weak LSL search to avoid '
-                                   'this error' % str(e), style='error')
+                    logger.error('%s. Turn off weak LSL search to avoid '
+                                 'this error.', e, show=True)
                     continue
             self.lsl_config['working_streams'] = working_lsl_streams
         except Exception as e:
             # The file has the right version, but its streams are invalid
-            logger.warning('The saved LSL streams could not be loaded',
-                           exc_info=True)
-            self.print_log('The saved LSL streams could not be loaded (%s). '
-                           'Please, reconfigure LSL.' % e, style='error')
+            logger.error('The saved LSL streams could not be loaded '
+                         '(%s). Configure LSL again.', e, exc_info=True, show=True)
             self.lsl_config = self.default_lsl_config()
         # Update menu action
         self.update_menu_action_lsl_search_mode()
@@ -495,7 +483,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.plots_panel_widget = plots_panel.PlotsPanelWidget(
             self.lsl_config,
             self.plot_state,
-            self.medusa_interface,
             self.accounts_manager.config_file(constants.PLOTS_CONFIG_FILE),
             paths.settings_dir(self.accounts_manager.account),
             self.theme_colors)
@@ -515,7 +502,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # TODO: define some shortcuts
         # Receive the key in decimal ASCII
         # d_key = key_event.key()
-        # self.print_log(d_key, style={'color': 'green'})
         pass
 
     # =============================== MENU BAR =============================== #
@@ -668,9 +654,10 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             try:
                 self.accounts_manager.remove_account()
             except OSError as e:
-                error_dialog(message='The settings of this account could not '
-                                     'be removed from this computer: %s' % e,
-                             title='Error', theme_colors=self.theme_colors)
+                raise errors.PlatformError(
+                    "Couldn't remove all of this account's files from this "
+                    "computer: another program may be using them.",
+                    details=str(e)) from e
 
     # ======================== LAB-STREAMING LAYER =========================== #
     def open_lsl_doc(self, checked=None):
@@ -720,8 +707,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.lsl_config['working_streams'])
         # Print log info
         for lsl_stream_info in self.lsl_config['working_streams']:
-            self.print_log('Connected to LSL stream: %s' %
-                           lsl_stream_info.medusa_uid)
+            logger.info('Connected to LSL stream: %s',
+                        lsl_stream_info.medusa_uid, show=True)
 
     def reset_lsl_streams(self):
         pass
@@ -775,12 +762,11 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                                exclude_prereleases):
         self.set_status('Ready')
         if error is not None:
-            if not isinstance(error, api_client.WebError):
-                raise error
-            error_dialog(f"Couldn't check for updates: {error}",
-                         'Check for updates', theme_colors=self.theme_colors,
-                         details=error.details)
-            return
+            if isinstance(error, api_client.WebError):
+                raise errors.PlatformError(
+                    "Couldn't check for updates. %s" % error,
+                    details=error.details) from error
+            raise error
         self.updates_manager.platform_versions_info = platform_versions_info
         res = self.check_updates(exclude_prereleases=exclude_prereleases)
         if all(not item for item in res):
@@ -988,24 +974,22 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             raise ValueError('Unknown app state: %s' %
                              str(self.app_state.value))
 
-    def print_log(self, msg, style=None, mode='append'):
-        """A line in the log panel, also written to the log file."""
-        logs.panel_line(msg, style, mode)
-        self.last_error_key = None
-        self.print_in_panel(msg, style, mode)
+    # ========================= WHAT THE USER SEES =========================== #
+    def show_record(self, record):
+        """Shows a log record the user must see (logs.show_in), from this
+        process or an app's: an error, or a line logged with show=True."""
+        error_report = getattr(record, 'report', None)
+        if error_report is not None:
+            self.show_error(error_report)
+            return
+        self.log_panel_widget.add_line(
+            record.getMessage(), record.levelno,
+            style=getattr(record, 'style', None),
+            line=getattr(record, 'line', None))
 
-    def print_in_panel(self, msg, style=None, mode='append'):
-        """A line in the log panel only."""
-        # The panel may not exist yet if an error happens while the window
-        # is being built
-        if hasattr(self, 'log_panel_widget'):
-            self.log_panel_widget.print_log(msg, style, mode)
-
-    # =============================== ERRORS ================================= #
     def show_error(self, error_report):
-        """Shows the user an error that errors.report() reported, in this
-        process or in an app's: a line in the log panel, and a dialog when
-        errors.opens_dialog() says so. errors.send() already logged it."""
+        """Shows the user an error that errors.report() reported: a line in
+        the log panel, and a dialog when errors.opens_dialog() says so."""
         # What stopped is stopped here too: the app's process, the plots
         if error_report.stopped == errors.APP:
             self.app_failure_shown = True
@@ -1014,12 +998,10 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         elif error_report.stopped == errors.PLOTS:
             self.reset_plots_panel()
         # The same error again updates its line: "... (x57)"
-        mode = 'replace' if error_report.key == self.last_error_key \
-            else 'append'
-        self.print_in_panel(
+        self.log_panel_widget.add_line(
             error_report.line,
-            style='warning' if error_report.expected else 'error', mode=mode)
-        self.last_error_key = error_report.key
+            logging.WARNING if error_report.expected else logging.ERROR,
+            line=error_report.key)
         if not errors.opens_dialog(error_report, self.run_in_progress()):
             if self.run_in_progress():
                 self.problems_in_run.add(error_report.key)
@@ -1056,10 +1038,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         if self.run_was_in_progress and not in_progress:
             problems = len(self.problems_in_run)
             if problems:
-                self.print_log(
-                    '%i problem%s during this run, see above.' % (
-                        problems, '' if problems == 1 else 's'),
-                    style='warning')
+                logger.warning('%i problem%s during this run, see above.',
+                               problems, '' if problems == 1 else 's', show=True)
             self.problems_in_run = set()
         self.run_was_in_progress = in_progress
 
@@ -1110,10 +1090,10 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         """
         if self.app_state.value != constants.APP_STATE_OFF or \
                 self.run_state.value != constants.RUN_STATE_READY:
-            # Paradigm open. Not allowed to close Medusa
-            info_dialog("Please, finish the current run pressing the stop "
-                        "button before closing MEDUSA", "Warning!")
+            # An app is open: it must be stopped first
             event.ignore()
+            raise errors.PlatformError('Press Stop to end the app before '
+                                       'closing MEDUSA Platform.')
         else:
             # Close current app
             self.app_state.value = constants.APP_STATE_OFF
@@ -1128,7 +1108,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                 self.log_panel_window.close()
             # Close medusa interface queue
             self.app_watch_timer.stop()
-            errors.use_queue(None)
+            logs.show_in(None)
             self.medusa_interface_listener.terminate()
             self.interface_queue.close()
             # Save gui config
@@ -1176,26 +1156,17 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             return self.closed
 
     class MedusaInterfaceListener(QThread):
-        """Class to receive messages from MedusaInterface
-
-        This class that inherits from QThread listens for new messages received from
-        the manager_process and emits a signal so the message will be displayed
-        in the log of the main GUI
+        """Reads what the apps' processes send the main window: their log
+        records, which it hands to the log as if they had been logged here,
+        and their state (resources.MedusaInterface), as signals.
 
         Attributes
         ----------
-        medusa_interface_queue : multiprocessing queue
+        medusa_interface_queue : MedusaInterfaceQueue
         stop : boolean
                Parameter to stop the listener thread.
         """
 
-        # Basic info types
-        msg_signal = Signal(str, object, str)
-        report_signal = Signal(object)
-        # Plot info types
-        plot_state_changed_signal = Signal(int)
-        undocked_plots_closed = Signal()
-        # Apps info types
         app_state_changed_signal = Signal(int)
         run_state_changed_signal = Signal(int)
 
@@ -1225,36 +1196,25 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
                     if info is None:
                         continue
                     # Decode message
-                    if info['info_type'] == \
-                            resources.MedusaInterface.INFO_LOG:
-                        mode = info['mode'] if 'mode' in info else 'append'
-                        self.msg_signal.emit(info['info'], info['style'], mode)
-                    elif info['info_type'] == logs.INFO_LOG_RECORD:
+                    if info['info_type'] == logs.INFO_LOG_RECORD:
                         logs.handle_child_record(info['info'])
-                    elif info['info_type'] == errors.INFO_REPORT:
-                        self.report_signal.emit(info['info'])
                     elif info['info_type'] == \
                             resources.MedusaInterface.INFO_APP_STATE_CHANGED:
                         self.app_state_changed_signal.emit(info['info'])
                     elif info['info_type'] == \
                             resources.MedusaInterface.INFO_RUN_STATE_CHANGED:
                         self.run_state_changed_signal.emit(info['info'])
-                    elif info['info_type'] == \
-                            resources.MedusaInterface.INFO_UNDOCKED_PLOTS_CLOSED:
-                        self.undocked_plots_closed.emit()
                     else:
                         raise ValueError('Incorrect msg received in '
                                          'MedusaInterfaceListener')
-                except (EOFError, BrokenPipeError):
-                    # The queue is gone: nothing more will arrive. Not
-                    # reported through it, which would loop
-                    logger.exception('The interface queue broke')
+                except (EOFError, BrokenPipeError) as error:
+                    # The queue is gone: nothing more will arrive
+                    errors.report(error, doing="reading the apps' messages")
                     break
-                except Exception:
+                except Exception as error:  # noqa: BLE001
                     # A message this listener can't handle: the next ones
                     # may be fine
-                    logger.exception('A message from the interface queue '
-                                     'could not be handled')
+                    errors.report(error, doing="reading the apps' messages")
 
         def terminate(self):
             self.stop = True

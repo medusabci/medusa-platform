@@ -1,5 +1,4 @@
 # PYTHON MODULES
-import logging
 from abc import abstractmethod, ABC
 import multiprocessing as mp
 import threading as th
@@ -20,7 +19,7 @@ from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui import gui_utils
 from medusa_platform import errors, logs
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 
 class AppSkeleton(mp.Process):
@@ -106,7 +105,6 @@ class AppSkeleton(mp.Process):
         # main process, which writes the file and shows them (logs.py,
         # errors.py)
         logs.configure_child(self.medusa_interface.queue_to_medusa)
-        errors.use_queue(self.medusa_interface.queue_to_medusa)
         errors.catch_uncaught()
         try:
             self.setup_lsl_workers()
@@ -156,9 +154,7 @@ class AppSkeleton(mp.Process):
             # receiver = lsl_utils.LSLStreamReceiver(info)
             self.lsl_workers[info.medusa_uid] = \
                 LSLStreamAppWorker(receiver, self.app_state,
-                                   self.run_state,
-                                   self.medusa_interface,
-                                   preprocessor=None)
+                                   self.run_state, preprocessor=None)
             self.lsl_workers[info.medusa_uid].start()
 
     def lsl_workers_join(self):
@@ -205,10 +201,8 @@ class AppSkeleton(mp.Process):
         if self.rec_info['file_ext'] is None:
             return None
         if not self.rec_info['file_ext'] in self.allowed_formats:
-            self.medusa_interface.log(
-                'Format %s is not supported by app %s.' %
-                (self.rec_info['file_ext'], self.app_info['name']),
-                style='warning')
+            logger.warning('The app %s cannot save .%s files.',
+                           self.app_info['name'], self.rec_info['file_ext'], show=True)
             return None
         if self.rec_info['rec_id'] is None or \
                 len(self.rec_info['rec_id']) == 0:
@@ -358,8 +352,7 @@ class LSLStreamAppWorker(th.Thread):
     To read and process the data in a thread-safe way, use function get_data.
     """
 
-    def __init__(self, receiver, app_state, run_state,
-                 medusa_interface, preprocessor=None):
+    def __init__(self, receiver, app_state, run_state, preprocessor=None):
         """Class constructor for LSLStreamAppWorker
 
         Parameters
@@ -370,8 +363,6 @@ class LSLStreamAppWorker(th.Thread):
             Medusa app state
         run_state: mp.Value
             Medusa run state
-        medusa_interface: resources.Medusa_interface
-            Interface to the main gui of medusa
         preprocessor: Preprocessor or None
             Instance of class Preprocessor that implements a preprocessing
             algorithm applied in real time to the signal. For most
@@ -388,7 +379,6 @@ class LSLStreamAppWorker(th.Thread):
         self.app_state = app_state
         self.run_state = run_state
         self.preprocessor = preprocessor
-        self.medusa_interface = medusa_interface
         self.stop = False
         self.lock = th.Lock()
         self.data = np.zeros((0, self.receiver.n_cha))
@@ -417,10 +407,8 @@ class LSLStreamAppWorker(th.Thread):
                         stopped=errors.APP)
                     return
                 else:
-                    self.medusa_interface.log(
-                        msg='LSLStreamAppWorker is not receiving signal from '
-                            '%s. Trying to reconnect.' % self.receiver.name,
-                        style='warning')
+                    logger.warning('No signal from %s. Trying to '
+                                   'reconnect...', self.receiver.name, show=True)
                     continue
             # If the app is ON and the run is running, stack data
             if self.app_state.value == constants.APP_STATE_ON:
@@ -554,22 +542,14 @@ class Preprocessor(ABC):
 
 
 class MedusaInterface:
-    """Class to send messages to medusa
+    """The app's commands to the main window, which shares `queue_to_medusa`
+    with the app's process: the app's state and the run's state changed.
 
-    Attributes
-    ----------
-    queue_to_medusa : multiprocessing queue
-        Queue to send messages to medusa.
+    Messages for the user and errors don't go through it: they are log
+    records (logs.py, errors.py), which reach the window from any process.
+    TODO P14: the SDK redesigns how an app tells its state.
     """
 
-    # BASIC INFO TYPES
-    INFO_LOG = "log_info"
-
-    # PLOT INFO TYPES
-    INFO_PLOT_STATE_CHANGED = "run_state_changed"
-    INFO_UNDOCKED_PLOTS_CLOSED = "undocked_plots_terminated"
-
-    # APP INFO TYPES
     INFO_APP_STATE_CHANGED = "app_state_changed"
     INFO_RUN_STATE_CHANGED = "run_state_changed"
 
@@ -579,53 +559,9 @@ class MedusaInterface:
         Parameters
         ----------
         queue_to_medusa : multiprocessing queue
-                Queue where the manager process puts the messages to display
+                The queue the app's process shares with the main window
         """
         self.queue_to_medusa = queue_to_medusa
-
-    def log(self, msg, style=None, mode='append'):
-        """Prints a log message in medusa cmd
-
-        Parameters
-        ----------
-        msg : str
-            Message to print
-        style: dict
-            Dictionary with the desired CSS style.
-            E.g., {'color':'white', 'font-style': 'italic'}
-        mode: str {'append', 'replace'}
-            Mode append cretes a new message in the log panel. Mode replace
-            removes the last line and place the new one. This mode is designed
-            for repetitive messages.
-        """
-        self.queue_to_medusa.put({'info_type': self.INFO_LOG,
-                                  'info': msg,
-                                  'style': style,
-                                  'mode': mode})
-
-    def plot_state_changed(self, value):
-        """Notifies to medusa that the plot state has changed. It has to be
-        called when the plot state changes.
-
-        Parameters
-        ----------
-        value : int
-                App state value. Possible values are defined in constants module
-        """
-        self.queue_to_medusa.put(
-            {'info_type': self.INFO_PLOT_STATE_CHANGED, 'info': value})
-
-    def undocked_plots_window_closed(self):
-        """Notifies to medusa that the undocked plots window has been closed
-
-        Parameters
-        ----------
-        ex : Exception or subclass
-             Exception triggered in the app. This notification will shut down
-             all plots.
-        """
-        self.queue_to_medusa.put(
-            {'info_type': self.INFO_UNDOCKED_PLOTS_CLOSED})
 
     def app_state_changed(self, value):
         """Notifies to medusa that the app state has changed. It has to be
@@ -920,8 +856,7 @@ class BasicConfigWindow(QDialog):
 
     close_signal = Signal(object)
 
-    def __init__(self, sett, medusa_interface, working_lsl_streams_info,
-                 theme_colors=None):
+    def __init__(self, sett, working_lsl_streams_info, theme_colors=None):
         """
         Config constructor.
 
@@ -942,7 +877,6 @@ class BasicConfigWindow(QDialog):
         self.resize(640, 480)
 
         # Attributes
-        self.medusa_interface = medusa_interface
         self.working_lsl_streams_info = working_lsl_streams_info
         self.original_settings = sett
         self.settings = sett

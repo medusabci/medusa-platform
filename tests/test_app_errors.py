@@ -3,7 +3,9 @@ leaves its code stops the app, reaches the user, and lets the app close what
 it opened. Every app relies on this, and a mistake here would be silent: an
 app that dies with nobody told."""
 
+import logging
 import multiprocessing
+import pickle
 import queue
 
 import pytest
@@ -38,12 +40,15 @@ class FailingApp(resources.AppSkeleton):
 @pytest.fixture
 def to_main_window(monkeypatch):
     """The queue an app's process shares with the main window. The app runs
-    in this process here, so what run() sets up for its own process is
-    left out, and restored after the test."""
-    monkeypatch.setattr(logs, 'configure_child', lambda queue: None)
+    in this process here: its records go to the queue as in its own
+    process, and the rest of what run() sets up for its process (hooks,
+    crash file) is left out."""
+    monkeypatch.setattr(logs, '_catch_everything', lambda: None)
     monkeypatch.setattr(errors, 'catch_uncaught', lambda: None)
-    monkeypatch.setattr(errors, '_queue', None)
-    return queue.Queue()
+    level = logging.getLogger().level
+    yield queue.Queue()
+    logs.show_in(None)  # removes the handler of configure_child()
+    logging.getLogger().setLevel(level)
 
 
 def test_an_error_that_leaves_an_app_stops_it(to_main_window):
@@ -56,9 +61,15 @@ def test_an_error_that_leaves_an_app_stops_it(to_main_window):
 
     app.run()
 
-    message = to_main_window.get(timeout=5)
-    assert message['info_type'] == errors.INFO_REPORT
-    report = message['info']
+    # The error is a log record that carries its Report, and crosses to the
+    # main process as the others do
+    while True:
+        message = to_main_window.get(timeout=5)
+        assert message['info_type'] == logs.INFO_LOG_RECORD
+        record = pickle.loads(pickle.dumps(message['info']))
+        if hasattr(record, 'report'):
+            break
+    report = record.report
     assert report.stopped == errors.APP
     assert report.message.startswith(
         'The app has stopped. Something went wrong while running the app.')

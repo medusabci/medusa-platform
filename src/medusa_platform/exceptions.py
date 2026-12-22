@@ -20,8 +20,6 @@ class LSLStreamNotFound(errors.PlatformError):
             message, which avoids problems with pickle to propagate the
             exception across processes using queues.
         """
-        # TODO: check strange behaviour when the exception is propagated
-        #  trough processes using medusa_interface (mp.queues)
         if isinstance(prop_dict, dict):
             self.prop_dict = prop_dict
             self.prop_list_str = ['%s: %s' % (k, v) for k, v
@@ -52,8 +50,6 @@ class UnspecificLSLStreamInfo(errors.PlatformError):
             message, which avoids problems with pickle to propagate the
             exception across processes using queues.
         """
-        # TODO: check strange behaviour when the exception is propagated
-        #  trough processes using medusa_interface (mp.queues)
         if isinstance(prop_dict, dict):
             prop_list_str = ['%s: %s' % (k, v) for k, v in prop_dict.items()]
             msg = 'The number of streams with %s is greater than 1' %\
@@ -77,8 +73,6 @@ class NoLSLStreamsAvailable(errors.PlatformError):
             Custom message. This parameter avoids problems with pickle to
             propagate the exception across processes using queues.
         """
-        # TODO: check strange behaviour when the exception is propagated
-        #  trough processes using medusa_interface (mp.queues)
 
         if msg is None:
             msg = 'No LSL streams available. Configure LSL protocol ' \
@@ -98,8 +92,6 @@ class LSLStreamTimeout(errors.PlatformError):
             Custom message. This parameter avoids problems with pickle to
             propagate the exception across processes using queues.
         """
-        # TODO: check strange behaviour when the exception is propagated
-        #  trough processes using medusa_interface (mp.queues)
         if msg is None:
             msg = 'LSL stream timeout. Check if amplifier is connected.'
         super().__init__(msg)
@@ -119,8 +111,6 @@ class IncorrectLSLConfig(errors.PlatformError):
             Custom message. This parameter avoids problems with pickle to
             propagate the exception across processes using queues.
         """
-        # TODO: check strange behaviour when the exception is propagated
-        #  trough processes using medusa_interface (mp.queues)
         if msg is None:
             msg = 'The LSL configuration is incorrect.'
         super().__init__(msg)

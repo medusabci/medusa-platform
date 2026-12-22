@@ -1,4 +1,7 @@
 # EXTERNAL MODULES
+import html
+import logging
+
 from PySide6.QtUiTools import loadUiType
 from PySide6.QtWidgets import *
 from PySide6.QtCore import *
@@ -14,16 +17,18 @@ ui_plots_panel_widget = loadUiType(
 
 class LogPanelWidget(QWidget, ui_plots_panel_widget):
 
-    def __init__(self, medusa_interface, data_folder, theme_colors):
+    def __init__(self, data_folder, theme_colors):
         super().__init__()
         self.setupUi(self)
         # Attributes
-        self.medusa_interface = medusa_interface
         # Data folder of the account, where logs are saved by default
         self.data_folder = data_folder
         self.theme_colors = theme_colors
         self.log_settings = None
         self.undocked = False
+        # The last line, to update it instead of adding the same one again
+        self.last_key = None
+        self.repeats = 0
         # Set up tool bar
         self.set_up_tool_bar_log()
 
@@ -81,76 +86,57 @@ class LogPanelWidget(QWidget, ui_plots_panel_widget):
 
     def log_clean(self):
         self.text_log.clear()
+        self.last_key = None
 
     def log_config(self):
         raise Exception('Not implemented')
 
-    def format_log_msg(self, msg, **kwargs):
-        # Default style
-        kwargs.setdefault('color', self.theme_colors['THEME_TEXT_LIGHT'])
-        kwargs.setdefault('margin', '0')
-        kwargs.setdefault('margin-top', '2px')
-        kwargs.setdefault('margin-top', '2px')
-        kwargs.setdefault('font-size', '9pt')
-        # Format css
-        style = ''
-        for key, value in kwargs.items():
-            if not isinstance(value, str):
-                raise ValueError('Type of %s must be str' % key)
-            style += '%s: %s;' % (key, value)
-        return '<p style="margin:0;margin-top:2;%s"> >> %s </p>' % \
-               (style, msg)
-
-    def remove_last_line(self):
-        cursor = self.text_log.textCursor()
-        cursor.movePosition(QTextCursor.End)
-        cursor.select(QTextCursor.LineUnderCursor)
-        cursor.removeSelectedText()
-        cursor.deletePreviousChar()
-        cursor.movePosition(QTextCursor.End)
-        self.text_log.setTextCursor(cursor)
-
-    def print_log(self, msg, style=None, mode='append'):
-        """ Prints in the application log.
+    def add_line(self, text, level=logging.INFO, style=None, line=None):
+        """Adds a line for the user (the main window's show_record()).
 
         Parameters
         ----------
-        msg: str
-            String to print int the log panel
-        style: dict or str
-            If it is a dict, it must contain css properties and values for
-            PyQt5. If it is a string, it must be one of the predefined styles,
-            which are: ['error', 'warning'].
-        mode: str {'append', 'replace'}
-            Mode append cretes a new message in the log panel. Mode replace
-            removes the last line and place the new one. This mode is designed
-            for repetitive messages.
+        text: str
+            The line, as plain text.
+        level: int
+            Its logging level, which gives its colour: warnings in yellow,
+            errors in red.
+        style: dict or None
+            CSS properties that override that, e.g. {'color': ...,
+            'font-style': 'italic'}.
+        line: str or None
+            Names a line that updates in place, such as progress: if the
+            last line has the same name, this one replaces it. A line with
+            no name replaces the last one if it says the same, and gets a
+            counter, "... (x3)".
         """
-        # Default styles
-        if isinstance(style, str):
-            if style == 'error':
-                style = {'color': self.theme_colors['THEME_RED']}
-            elif style == 'warning':
-                style = {'color': self.theme_colors['THEME_YELLOW']}
-            else:
-                raise ValueError('Custom style %s not recognized' % style)
-        elif isinstance(style, dict):
-            pass
-        elif style is None:
-            style = {}
-        else:
-            raise ValueError('Unrecognized style type')
-
-        # Print log
-        formatted_msg = self.format_log_msg(msg, **style)
-        if mode == 'append':
-            self.text_log.append(formatted_msg)
-        elif mode == 'replace':
+        key = ('text', text) if line is None else ('line', line)
+        same = key == self.last_key
+        if line is None:
+            self.repeats = self.repeats + 1 if same else 1
+            if self.repeats > 1:
+                text = '%s (x%i)' % (text, self.repeats)
+        if same:
             self.remove_last_line()
-            self.text_log.append(formatted_msg)
-        else:
-            raise ValueError('Unknown log mode! Valid values are'
-                             '{append, replace}')
+        css = {'color': self.theme_colors['THEME_TEXT_LIGHT']}
+        if level >= logging.ERROR:
+            css['color'] = self.theme_colors['THEME_RED']
+        elif level >= logging.WARNING:
+            css['color'] = self.theme_colors['THEME_YELLOW']
+        css.update(style or {})
+        css = ''.join('%s: %s;' % item for item in css.items())
+        self.text_log.append(
+            '<p style="margin: 0; margin-top: 2px; font-size: 9pt; %s">'
+            ' &gt;&gt; %s</p>' % (css, html.escape(text)))
+        self.last_key = key
+
+    def remove_last_line(self):
+        """Removes the last paragraph, even if it wraps over several lines
+        on screen."""
+        cursor = self.text_log.textCursor()
+        cursor.movePosition(QTextCursor.End)
+        cursor.select(QTextCursor.BlockUnderCursor)
+        cursor.removeSelectedText()
 
 
 class LogPanelWindow(QMainWindow):

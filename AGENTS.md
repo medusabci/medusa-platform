@@ -65,7 +65,8 @@ medusa-platform/
 │   │   ├── paths.py              ← every runtime location (see "Where things live")
 │   │   ├── system.py             ← the only OS-specific code (AppUserModelID,
 │   │   │                           child processes, opening folders)
-│   │   ├── logs.py               ← the log file, for every process (TODO P18)
+│   │   ├── logs.py               ← the log of every process: the file, and what
+│   │   │                           the user reads (show=True) (TODO P18)
 │   │   ├── errors.py             ← how errors are reported: PlatformError,
 │   │   │                           report(), when a dialog opens (TODO P18)
 │   │   ├── config_store.py       ← versioned config files (read / load / save)
@@ -269,7 +270,7 @@ The `.zip` format is not versioned or documented (see TODO P3).
   - Every failed request raises an `api_client.WebError` subclass, whose `str()` is a message for the user (what happened and what to do) and whose `details` are for the log.
     - No usable answer: `Offline`, `TimedOut`, `InsecureConnection`, `ServerUnavailable` (5xx).
     - A refusal: `user_session` maps each endpoint's status codes to `WrongPassword`, `AccountNotConfirmed`, `TooManyAttempts`, `SessionExpired`, `LicensedToAnotherAccount`, `NotAMarketDownload`, and `UnexpectedAnswer` for any other status. Never show the server's text.
-    - An action the user started shows the error with `dialogs.error_dialog(str(e), title, details=e.details)`.
+    - An action the user started raises it, saying what failed: `raise errors.PlatformError("Couldn't install the app. %s" % e, details=e.details) from e`. It is then shown and logged like any other error (below). The one exception is an expired session while installing an app: its dialog offers to sign in again.
   - **Platform works without internet; every request is best effort.** Hospitals and labs often have no internet access. A request Platform makes on its own (update checks) must never stop or delay anything: it runs in the background (`gui/background.py`), stays silent on `Offline` and `TimedOut`, and logs one warning on any other `WebError`. Only actions that need the server by nature (installing from the market, updates) report the error.
 - **Configs only through `config_store`.** Every config file is a JSON object with `config_version`.
   - `load()` backs an unusable file up to `.bak` and resets it to defaults.
@@ -277,21 +278,32 @@ The `.zip` format is not versioned or documented (see TODO P3).
   - Bump a config's version when old files can no longer be used. There is no migration code.
 - **File dialogs start in the account's folders**, created with `gui_utils.existing_folder()`; each panel receives the folders it needs.
 - **Do not import from apps** in the core. The core only knows the contract (manifest + interface). Apps import from the core, never the other way around.
-- **Log with standard `logging`; never `print()`** (lint rule `T20`). In each module: `logger = logging.getLogger(__name__)`.
+- **Log; never `print()`** (lint rule `T20`). Logging is the only way to say anything, from any module, thread or app's process, with no object to pass around. Each module, in Platform and in apps, has one logger: `logger = logs.get_logger(__name__)` (lint rule `TID251` bans `logging.getLogger` outside `logs.py`).
+  ```python
+  logger.debug('Message from Unity: %s', message)  # the file, with MEDUSA_LOG_LEVEL=DEBUG
+  logger.info('Connected to %s', address)          # the file
+  logger.info('Run started', show=True)            # the log panel too
+  logger.info('Saving: %i%%', pct, show=True, line='saving')   # updates in place
+  ```
+  - The level says how serious it is; `show=True`, that the user reads it too. In the log panel, the level gives the colour, `style={…}` gives a shown line its own CSS (the Unity template's italics), `line='…'` names a line that updates in place, and the same line again updates the last one: "… (x3)".
+  - A recovery the user must know about (a damaged file replaced by defaults) is one record: `logger.warning('…', exc_info=True, show=True)`, the line for the panel and the traceback for the file. `config_store.load()` does it for the files it resets.
+  - Errors: raise them (next rule). A dialog shows an error only through `errors`, so every error the user sees is also in the file and the panel.
+  - The main window shows what the user must see in its own thread (`logs.show_in`, through a queued Qt signal). An app's process sends its records through the queue it shares with the window (`logs.configure_child`).
+  - `resources.MedusaInterface` only tells the window an app's state (`app_state_changed`, `run_state_changed`), until TODO P14 redesigns it.
   - `logs.py` sends every record of every process to one file, `platform.log` in `paths.logs_dir()`, and also to the console when there is one. Uncaught exceptions, Qt's messages, Python warnings and hard crashes (`crash.log`) end up there too. Under the MEDUSA launcher there is no console, so the file is the only place to find an error afterwards.
-  - Levels: `info` for what Platform does (a connection opened, a run started), `debug` for detail someone asks for (each TCP message), `warning` and `error` for problems, and `logger.exception(…)` inside an `except` to keep the traceback.
+  - Levels: `info` for what Platform does (a connection opened, a run started), `debug` for detail someone asks for (each TCP message), `warning` and `error` for problems, and `logger.exception(…)` inside an `except` to keep the traceback. `MEDUSA_LOG_LEVEL` only adds detail (`DEBUG`): `info` and up are always recorded, so a shown line is never left out.
   - Never log passwords, emails or session cookies.
   - `MEDUSA_LOG_LEVEL=DEBUG` shows the debug records.
   - Everything the log panel shows is also in the file.
 - **Errors: raise them, and report them in one way** (`errors.py`, TODO P18).
   - For a problem the user can fix, raise an `errors.PlatformError` whose message says what happened and what to do ("Select an app first."). `api_client.WebError` and the LSL and settings errors are `PlatformError`s. Anything else is an unexpected error: let it rise.
   - Don't catch exceptions to report them: catch only to recover or clean up. Where an error is caught on purpose, call `errors.report(error, doing='starting the app', stopped=errors.APP)`.
-  - `report()` writes the error to the log and shows it **depending on the thread where it happened**: the GUI thread runs what the user does, so its errors open a dialog; errors in a worker thread or the app's process get a line in the log panel. An error that stopped the app opens a dialog, and one that stopped the plots too, except during a run. Every error also gets a log panel line.
+  - `report()` logs the error, in a record that carries an `errors.Report`, and the main window shows it **depending on the thread where it happened**: the GUI thread runs what the user does, so its errors open a dialog; errors in a worker thread or the app's process get a line in the log panel. An error that stopped the app opens a dialog, and one that stopped the plots too, except during a run. Every error also gets a log panel line.
   - The same error again updates its log panel line ("… (x57)") instead of adding one. An unexpected error opens its dialog only the first time; a hint the user causes again is shown again. The log file records the 1st, 10th, 100th… time.
   - **Work the user waits for that runs in a worker thread goes through `gui/background.run`**, so that its error comes back to the GUI thread and gets its dialog.
   - Exceptions nobody catches, in a Qt slot, a timer or a thread, are reported too (`errors.catch_uncaught()`), and Platform goes on.
-  - Errors cross processes as an `errors.Report`, plain text, never as exception objects. The main window shows the reports of every process (`GuiMainClass.show_error`), and notices an app process that dies without one (`watch_app`).
-  - **Catch points:** the few places where an error is caught on purpose and reported, so that something can go on. Each is marked `# noqa: BLE001`, which the lint rule requires: the app's process and its manager thread (`resources.py`), each panel as the main window is built, each plot, the session runner, `gui/background.run`, and Platform's start (`__main__.py`). Anywhere else, `except Exception` is a lint error, unless the handler logs the traceback (`logger.exception`) or re-raises.
+  - Errors cross processes as log records that carry an `errors.Report`, plain text, never as exception objects. The main window shows the reports of every process (`GuiMainClass.show_error`), and notices an app process that dies without one (`watch_app`).
+  - **Catch points:** the few places where an error is caught on purpose and reported, so that something can go on. Each is marked `# noqa: BLE001`, which the lint rule requires: the app's process and its manager thread (`resources.py`), each panel as the main window is built, each plot, the session runner, the main window's listener of the apps' messages, `gui/background.run`, and Platform's start (`__main__.py`). Anywhere else, `except Exception` is a lint error, unless the handler logs the traceback (`logger.exception`) or re-raises.
   - **Apps:** an exception that leaves an app's code stops the app, and Platform tells the user. The app doesn't catch it to report it. To close what it opened when that happens (a Unity window), it overrides `stop_on_error()`.
 - **Docstrings** in NumPy style.
 
@@ -359,7 +371,8 @@ Any change in `pyproject.toml`, `uv.lock`, the folder layout or the entry point 
 - **App loader without validation.** Any folder with `main.py` passes. A malformed app can break the loading of others if not isolated.
 - **Apps without real `requirements.txt`** (empty or with a single orphan dep). Apps depend implicitly on whatever Platform's installer has installed. See TODO P2.
 - **`app/` vs `app_dev/` convention by naming, no metadata.** Easy to mix changes by accident. See TODO P2.
-- **`QApplication.processEvents()` called from Python hands a slot's exception back to the caller** (PySide 6.8+) instead of the hooks, so the user never sees it. Platform doesn't call it: to wait, run a short `QEventLoop` (as `tests/test_main_window.py` does). `app.exec()`, a dialog's `exec()` and `QEventLoop` send it to the hooks.
+- **A Qt call made from Python hands back the exception of the Python code it runs** (PySide 6.8+): `processEvents()`, `close()` (its `closeEvent`), a button's `click()`. The hooks never see it, so the user doesn't either. Platform doesn't call `processEvents()`: to wait, run a short `QEventLoop` (as `tests/test_main_window.py` does). Tests that need the hooks call from the event loop (`QTimer.singleShot`). `app.exec()`, a dialog's `exec()` and `QEventLoop` send it to the hooks.
+- **PySide puts "Error calling Python override of QDialog::accept(): " before the text of an exception raised in a Qt override that Qt calls** (a `.ui` file's OK button, the Enter key, `closeEvent`). `errors.describe()` reads a `PlatformError`'s message as raised (`error.message`), so a hint can be raised there too.
 - **Unity builds (`unity/`) committed** in app repos; some `unity-src` as `.zip`, others expanded. See TODO P4.
 - **Platform↔Unity TCP without schema.** Any message change forces manual recompilation of every build. See `../TODO.md` E3.
 

@@ -1,5 +1,4 @@
 # Python imports
-import logging
 import multiprocessing
 import os, time
 # External imports
@@ -9,12 +8,12 @@ from PySide6.QtGui import (QIcon, QTextCursor, QPixmap, QFont,
                            QFontDatabase)
 from PySide6.QtWidgets import *
 
-from medusa_platform import constants
+from medusa_platform import constants, errors, logs
 from medusa_platform import paths
 # Medusa imports
 from medusa_platform.gui import gui_utils
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 
 # PREDEFINED DIALOG GUIS
@@ -400,10 +399,8 @@ class ThreadProgressDialog(MedusaDialog):
         if not self._finished:
             self.abort = True
             # todo: implement abort functionality
-            error_dialog('The operation must finish before closing the '
-                         'dialog', 'Wait')
             event.ignore()
-            return
+            raise errors.PlatformError('Wait until the operation finishes.')
         self.listener.finish()
         self.done.emit()
         event.accept()

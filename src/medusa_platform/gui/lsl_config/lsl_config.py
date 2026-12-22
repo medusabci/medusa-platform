@@ -1,5 +1,4 @@
 # Built-in imports
-import logging
 import copy
 import sys, os, json, math
 # External imports
@@ -20,7 +19,6 @@ from medusa_platform import config_store
 from medusa_platform.gui.lsl_config.channel_selection_dialogs import (
     LSLEEGChannelSelection, LSLGeneralChannelSelection)
 
-logger = logging.getLogger(__name__)
 
 # Load the .ui files
 ui_main_dialog = loadUiType(

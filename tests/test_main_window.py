@@ -2,10 +2,13 @@
 account, with no internet, and closes saving its config. It never waits for
 the network.
 
-The window is also where every error ends up (errors.py): the tests record
-what it shows the user, and the first two fail on any.
+The window is also where everything the user must see ends up (logs.py,
+errors.py): the tests read its log panel and record its dialogs, and the
+first two fail on any error.
 """
 
+import logging
+import logging.handlers
 import sys
 import threading
 import time
@@ -19,11 +22,11 @@ from medusa_platform import api_client
 from medusa_platform import config_store
 from medusa_platform import constants
 from medusa_platform import errors
+from medusa_platform import logs
 from medusa_platform.accounts_manager import AccountsManager
 from medusa_platform.gui import main_window
 from medusa_platform.gui.qt_widgets import dialogs
 
-DRAINED = '#test: interface queue drained#'
 # The requests Platform makes on its own at start
 CHECKS_AT_START = ('on_platform_versions', 'on_app_versions')
 
@@ -31,19 +34,13 @@ CHECKS_AT_START = ('on_platform_versions', 'on_app_versions')
 @pytest.fixture
 def reported(monkeypatch):
     """Records what the main window shows the user, instead of showing it:
-    the errors that reach it, the lines of its log panel and its dialogs."""
-    reported = {'errors': [], 'logs': [], 'dialogs': []}
+    the errors that reach it and its dialogs."""
+    reported = {'errors': [], 'dialogs': []}
     show_error = main_window.GuiMainClass.show_error
 
     def record_error(self, error_report):
         reported['errors'].append(error_report)
         show_error(self, error_report)
-
-    def print_in_panel(self, msg, style=None, mode='append'):
-        if mode == 'replace' and reported['logs']:
-            reported['logs'][-1] = msg
-        else:
-            reported['logs'].append(msg)
 
     def error_dialog(message, title, **kwargs):
         reported['dialogs'].append(message)
@@ -54,14 +51,14 @@ def reported(monkeypatch):
         return 0
 
     monkeypatch.setattr(main_window.GuiMainClass, 'show_error', record_error)
-    monkeypatch.setattr(main_window.GuiMainClass, 'print_in_panel',
-                        print_in_panel)
     monkeypatch.setattr(dialogs, 'error_dialog', error_dialog)
     monkeypatch.setattr(QDialog, 'exec', exec_dialog)
     monkeypatch.setattr(QDialog, 'exec_', exec_dialog)
     # No error of another test counts as a repeat of this one's
     errors._counts.clear()
-    return reported
+    yield reported
+    # A window that a failed test didn't close shows nothing more
+    logs.show_in(None)
 
 
 @pytest.fixture
@@ -103,12 +100,19 @@ def wait_until(condition, what, timeout=10):
         loop.exec()
 
 
-def wait_for_queue(window, reported):
-    """Waits until every message queued so far reaches the window. Panels
-    report errors through a queue that a thread reads (MedusaInterface)."""
-    window.medusa_interface.log(DRAINED)
-    wait_until(lambda: DRAINED in reported['logs'],
-               'the interface queue did not drain')
+def panel(window):
+    """The lines of the window's log panel."""
+    text = window.log_panel_widget.text_log.toPlainText()
+    return [line.strip().removeprefix('>> ') for line in text.splitlines()]
+
+
+def wait_for_records(window):
+    """Waits until every record logged so far for the user reaches the
+    window: they are queued to its thread (logs.show_in)."""
+    marker = '#test: records shown %i#' % time.monotonic_ns()
+    logs.get_logger(__name__).info(marker, show=True)
+    wait_until(lambda: marker in panel(window),
+               'the records did not reach the window')
 
 
 def signed_in(medusabci):
@@ -132,7 +136,7 @@ def test_main_window_starts_and_closes(qapp, reported, answered, medusabci):
     # Offline, the checks at start fail at once, and say nothing
     wait_until(lambda: set(CHECKS_AT_START) <= set(answered),
                'the checks at start did not answer')
-    wait_for_queue(window, reported)
+    wait_for_records(window)
     window.close()
 
     assert not reported['errors'], describe(reported['errors'])
@@ -170,12 +174,13 @@ def test_the_window_never_waits_for_the_network(qapp, reported, answered,
         released.set()
     wait_until(lambda: set(CHECKS_AT_START) <= set(answered),
                'the checks at start did not answer')
-    wait_for_queue(window, reported)
+    wait_for_records(window)
+    lines = panel(window)
     window.close()
 
     assert not reported['errors'], describe(reported['errors'])
     assert not reported['dialogs'], reported['dialogs']
-    assert not any('Couldn' in str(log) for log in reported['logs'])
+    assert not any('Couldn' in line for line in lines)
 
 
 def fail_in_worker(message):
@@ -206,8 +211,8 @@ def test_where_an_error_happens_decides_where_it_shows(qapp, reported,
     fail_in_worker('the amplifier vanished')
     wait_until(lambda: reported['errors'], 'the error did not arrive')
     assert not reported['dialogs']
-    assert any('Something went wrong while reading the signal.' in log
-               for log in reported['logs'])
+    assert any('Something went wrong while reading the signal.' in line
+               for line in panel(window))
     assert 'Traceback' in reported['errors'][0].details
 
     # The GUI thread: a dialog too
@@ -225,8 +230,8 @@ def test_the_same_error_again_updates_its_line(qapp, reported, medusabci):
         fail_in_worker('no signal from EEG')
     wait_until(lambda: len(reported['errors']) == 3,
                'the errors did not arrive')
+    lines = [line for line in panel(window) if 'no signal from EEG' in line]
     window.close()
-    lines = [log for log in reported['logs'] if 'no signal from EEG' in log]
     assert len(lines) == 1
     assert lines[0].endswith('(x3)')
 
@@ -241,7 +246,7 @@ def test_a_run_is_interrupted_only_by_the_user_or_the_app(qapp, reported,
     fail_in_worker('a plot could not be drawn')
     wait_until(lambda: reported['errors'], 'the error did not arrive')
     assert not reported['dialogs']
-    assert any('a plot could not be drawn' in log for log in reported['logs'])
+    assert any('a plot could not be drawn' in line for line in panel(window))
 
     # Something the experimenter does in Platform: a dialog
     fail_in_gui_thread('stop failed')
@@ -252,8 +257,11 @@ def test_a_run_is_interrupted_only_by_the_user_or_the_app(qapp, reported,
     # When the run ends, one more line sums up what only went to the panel
     window.run_state.value = constants.RUN_STATE_FINISHED
     window.watch_app()
+    wait_until(lambda: '1 problem during this run, see above.' in
+               panel(window), 'the run was not summed up')
+    # The app closes, so the window can
+    window.run_state.value = constants.RUN_STATE_READY
     window.close()
-    assert '1 problem during this run, see above.' in reported['logs']
 
 
 def test_an_app_that_dies_is_noticed(qapp, reported, medusabci):
@@ -287,7 +295,7 @@ def test_an_error_is_shown_once_every_time(qapp, reported, hooks,
     # A hint: creating a study element with nothing selected in the tree
     as_qt_does(window.studies_panel_widget.on_create_element)
     wait_until(lambda: reported['errors'], 'the hint did not arrive')
-    wait_for_queue(window, reported)
+    wait_for_records(window)
     assert reported['dialogs'] == [hint]
     assert reported['errors'][0].expected
 
@@ -295,6 +303,50 @@ def test_an_error_is_shown_once_every_time(qapp, reported, hooks,
     as_qt_does(window.studies_panel_widget.on_create_element)
     wait_until(lambda: len(reported['errors']) == 2,
                'the second time, nothing happened')
-    wait_for_queue(window, reported)
+    wait_for_records(window)
     window.close()
     assert reported['dialogs'] == [hint, hint]
+
+
+def test_what_an_app_tells_the_user_reaches_the_log_panel(qapp, reported,
+                                                          medusabci):
+    """An app tells the user things as Platform does, with show=True. In
+    the app's process, each record goes to the main window through the
+    queue they share, and the log panel shows it: coloured by its level or
+    with its own style, a repeat counted, a named line updated in place."""
+    window = main_window.GuiMainClass(signed_in(medusabci))
+
+    # What the app logs, kept as its process would (here, the same process)
+    logger = logs.get_logger('test_app.main')
+    in_the_app = logging.handlers.BufferingHandler(capacity=100)
+    logger.logger.addHandler(in_the_app)
+    logger.logger.propagate = False
+    try:
+        for _ in range(3):
+            logger.warning('No signal from %s. Trying to reconnect...',
+                           'EEG', show=True)
+        logger.info('Unity is ready', show=True,
+                    style={'font-style': 'italic'})
+        logger.info('Saving: %i%%', 45, show=True, line='saving')
+        logger.info('Saving: %i%%', 90, show=True, line='saving')
+        # Only for the file: not shown
+        logger.info('Sent the settings to Unity')
+    finally:
+        logger.logger.removeHandler(in_the_app)
+        logger.logger.propagate = True
+    # ... and sent as logs.configure_child() does: through the queue the
+    # app's process shares with the window
+    to_window = logs._ToMainProcess(window.interface_queue)
+    for record in in_the_app.buffer:
+        to_window.handle(record)
+    wait_until(lambda: 'Saving: 90%' in panel(window),
+               "the app's lines did not reach the log panel")
+    wait_for_records(window)
+    lines = panel(window)
+    html = window.log_panel_widget.text_log.toHtml()
+    window.close()
+
+    assert lines[-4:-1] == ['No signal from EEG. Trying to reconnect... (x3)',
+                            'Unity is ready', 'Saving: 90%']
+    assert not any('Sent the settings' in line for line in lines)
+    assert 'italic' in html

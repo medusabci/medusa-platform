@@ -8,8 +8,9 @@ There are two kinds of error:
 
 Code doesn't catch errors in order to report them: it lets them rise. They
 end up in report(), called by the hooks for uncaught exceptions or by the few
-places that catch them on purpose. report() writes the error to the log and
-shows it to the user, depending on where it happened:
+places that catch them on purpose. report() logs the error, in a record
+that carries a Report, and the main window shows it to the user, depending on
+where it happened:
 
     Where the error happened                    The user sees
     ------------------------------------------  ----------------------------
@@ -27,7 +28,7 @@ The same error again (same type, message and line of code) is counted:
 - the log panel updates its line, "... (x57)", instead of adding one;
 - an unexpected error opens its dialog only the first time;
 - a hint the user causes again (expected, in the GUI thread) is shown again;
-- the log file records it the 1st, 10th, 100th... time.
+- the log file records it the 1st, 10th, 100th... time (logs.py).
 
 Work the user waits for that runs in a worker thread goes through
 gui/background.run, so that its error comes back to the GUI thread.
@@ -39,16 +40,14 @@ import threading
 import traceback
 from dataclasses import dataclass
 
-logger = logging.getLogger(__name__)
+from medusa_platform import logs
+
+logger = logs.get_logger(__name__)
 
 # What can stop because of an error: report(error, stopped=errors.APP)
 APP = 'app'
 PLOTS = 'plots'
 STOPPED = {APP: 'The app has stopped.', PLOTS: 'The plots have stopped.'}
-
-# Type of the messages that carry a Report in the queue that the apps'
-# processes share with the main process (resources.MedusaInterface)
-INFO_REPORT = 'error_report'
 
 
 class PlatformError(Exception):
@@ -104,7 +103,10 @@ def describe(error, doing=None, stopped=None, gui_thread=False):
     """The Report of an exception, counting it as one more time."""
     expected = isinstance(error, PlatformError)
     if expected:
-        message = str(error)
+        # As raised. Not str(error): PySide puts "Error calling Python
+        # override of QDialog::accept(): " before it when Qt itself called
+        # the method that raised it (a .ui file's OK button, the Enter key)
+        message = error.message
         details = error.details
     else:
         message = 'Something went wrong while %s.' % doing if doing else \
@@ -119,13 +121,13 @@ def describe(error, doing=None, stopped=None, gui_thread=False):
 
 
 def send(error_report):
-    """Writes a Report to the log and passes it on to be shown."""
-    if error_report.stopped or _milestone(error_report.times):
-        level = logging.WARNING if error_report.expected else logging.ERROR
-        logger.log(level, '%s\n%s', error_report.line, error_report.details)
-    if _queue is not None:
-        _queue.put({'info_type': INFO_REPORT, 'info': error_report})
-    else:
+    """Logs a Report: a log record that carries it, which reaches the log
+    file and the main window like any other (logs.py). Before the main
+    window exists (the sign-in dialog), it is shown here."""
+    level = logging.WARNING if error_report.expected else logging.ERROR
+    logger.log(level, '%s\n%s', error_report.line, error_report.details,
+               extra={'report': error_report})
+    if not logs.reaches_window():
         _show_without_main_window(error_report)
 
 
@@ -150,21 +152,6 @@ def in_gui_thread():
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance()
     return app is not None and QThread.currentThread() is app.thread()
-
-
-# ------------------------- WHERE THE REPORTS GO ----------------------------- #
-# The queue to the main window, which shows the reports (GuiMainClass). None
-# before it exists: start-up and the sign-in dialog
-_queue = None
-
-
-def use_queue(queue):
-    """Sends the reports of this process through `queue` from now on. The
-    main window calls it with its own queue, and each app's process with the
-    one it shares with the main window. None goes back to showing them here.
-    """
-    global _queue
-    _queue = queue
 
 
 def _show_without_main_window(error_report):
@@ -223,10 +210,3 @@ def _count(key):
     with _counts_lock:
         _counts[key] = _counts.get(key, 0) + 1
         return _counts[key]
-
-
-def _milestone(times):
-    """True the 1st, 10th, 100th... time: when a repeated error is logged."""
-    while times % 10 == 0:
-        times //= 10
-    return times == 1

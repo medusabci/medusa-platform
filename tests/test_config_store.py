@@ -2,6 +2,7 @@
 
 import copy
 import json
+import logging
 
 import pytest
 
@@ -25,16 +26,17 @@ def test_missing_file_gives_defaults(tmp_path):
     '{"theme": "light"}',
     '{"config_version": 2, "theme": "light"}',
 ], ids=['corrupt', 'not-an-object', 'unversioned', 'other-version'])
-def test_unusable_file_is_backed_up_and_reset(tmp_path, text):
+def test_unusable_file_is_backed_up_and_reset(tmp_path, text, caplog):
     path = tmp_path / 'gui_config.json'
     path.write_text(text, encoding='utf-8')
-    messages = []
-    config = config_store.load(path, DEFAULTS, 1, on_reset=messages.append)
+    with caplog.at_level(logging.WARNING, logger='medusa_platform'):
+        config = config_store.load(path, DEFAULTS, 1)
     assert config == DEFAULTS
     assert not path.exists()
     assert (tmp_path / 'gui_config.json.bak').read_text(
         encoding='utf-8') == text
-    assert len(messages) == 1
+    # The user is told, in the log panel
+    assert [record.show for record in caplog.records] == [True]
 
 
 def test_read_never_modifies_a_file_the_user_picked(tmp_path):

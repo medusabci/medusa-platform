@@ -13,7 +13,7 @@ from PySide6.QtGui import *
 # MEDUSA MODULES
 from medusa_platform.gui import gui_utils as gu
 from medusa_platform.gui.qt_widgets import dialogs
-from medusa_platform import constants, errors, system
+from medusa_platform import constants, errors, system, logs
 from medusa_platform import paths
 from medusa_platform import config_store
 
@@ -27,12 +27,11 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
     selection_signal = Signal()
     start_session_signal = Signal(list)
 
-    def __init__(self, medusa_interface, studies_config_file_path,
-                 data_folder, studies_folder, theme_colors):
+    def __init__(self, studies_config_file_path, data_folder, studies_folder,
+                 theme_colors):
         super().__init__()
         self.setupUi(self)
         # Attributes
-        self.medusa_interface = medusa_interface
         # Data folder of the account, and its default studies folder
         self.data_folder = data_folder
         self.studies_folder = studies_folder
@@ -54,9 +53,7 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
         self.studies_panel_config = config_store.load(
             self.studies_config_file_path,
             {'root_path': gu.existing_folder(self.studies_folder)},
-            constants.STUDIES_CONFIG_VERSION,
-            on_reset=lambda msg: self.medusa_interface.log(
-                msg, style='warning'))
+            constants.STUDIES_CONFIG_VERSION)
         self.update_studies_panel()
 
     def set_undocked(self, undocked):

@@ -4,12 +4,12 @@ wrong place, or not at all."""
 
 import logging
 import pickle
-import queue
+import sys
 import threading
 
 import pytest
 
-from medusa_platform import api_client, errors, exceptions
+from medusa_platform import api_client, errors, exceptions, logs
 
 
 def raised(error):
@@ -56,6 +56,35 @@ def test_a_report_names_what_stopped():
     error_report = errors.describe(errors.PlatformError('No signal from EEG.'),
                                    stopped=errors.APP)
     assert error_report.message == 'The app has stopped. No signal from EEG.'
+
+
+def test_a_hint_raised_where_qt_calls_reads_as_raised(qapp, monkeypatch):
+    """A dialog's accept(), which the OK button of its .ui file calls, raises
+    a hint. PySide changes its text on the way to the hooks; the user must
+    read it as it was raised."""
+    from PySide6.QtCore import SIGNAL, SLOT, QEventLoop, QObject, QTimer
+    from PySide6.QtWidgets import QDialog, QDialogButtonBox
+
+    class Dialog(QDialog):
+        def accept(self):
+            raise errors.PlatformError("Enter the app's id.")
+
+    caught = []
+    monkeypatch.setattr(sys, 'excepthook',
+                        lambda kind, error, tb: caught.append(error))
+    dialog = Dialog()
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok, parent=dialog)
+    # What setupUi() does with the connections of a .ui file
+    QObject.connect(buttons, SIGNAL('accepted()'), dialog, SLOT('accept()'))
+    # The user clicks: from the event loop. A click from Python would hand
+    # the exception back to the caller instead of the hooks
+    QTimer.singleShot(0, buttons.button(QDialogButtonBox.Ok).click)
+    loop = QEventLoop()
+    QTimer.singleShot(50, loop.quit)
+    loop.exec()
+
+    assert len(caught) == 1
+    assert errors.describe(caught[0]).message == "Enter the app's id."
 
 
 def test_requests_and_lsl_errors_are_expected_errors():
@@ -120,16 +149,20 @@ def test_the_same_error_again_is_counted(caplog):
     # A different error has its own count
     assert errors.describe(raised(ValueError('another'))).times == 1
 
-    # The log file records the 1st, 10th, 100th and 1000th time
-    errors.use_queue(queue.Queue())  # nothing is shown
+    # The window gets every time, to count them; the log file the 1st,
+    # 10th, 100th and 1000th
+    shown = []
+    logs.show_in(shown.append)
     try:
         with caplog.at_level(logging.ERROR, logger='medusa_platform.errors'):
             for error_report in reports:
                 errors.send(error_report)
     finally:
-        errors.use_queue(None)
+        logs.show_in(None)
+    assert len(shown) == 1000
     first_lines = [record.getMessage().splitlines()[0]
-                   for record in caplog.records]
+                   for record in caplog.records
+                   if logs._not_every_repeat(record)]
     assert len(first_lines) == 4
     assert first_lines[0].endswith('could not be drawn')
     assert [line.rsplit(' ', 1)[1] for line in first_lines[1:]] ==         ['(x10)', '(x100)', '(x1000)']

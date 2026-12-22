@@ -16,8 +16,7 @@ class Config(QtWidgets.QMainWindow):
 
     close_signal = QtCore.Signal(object)
 
-    def __init__(self, sett, medusa_interface, working_lsl_streams_info,
-                 theme_colors=None):
+    def __init__(self, sett, working_lsl_streams_info, theme_colors=None):
         """
         Config constructor.
 

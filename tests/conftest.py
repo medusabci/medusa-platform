@@ -5,9 +5,11 @@ destroy data (see TODO.md P6). Every test runs:
 - with MEDUSA_HOME pointing at a temporary folder, so no test touches the
   real ~/MEDUSA or %LOCALAPPDATA%;
 - as on a PC with no internet;
-- with Qt offscreen, so no window opens.
+- with Qt offscreen, so no window opens;
+- logging from INFO, as Platform does (logs.configure).
 """
 
+import logging
 import os
 import socket
 
@@ -26,6 +28,17 @@ def medusa_home(tmp_path, monkeypatch):
     home = tmp_path / 'medusa_home'
     monkeypatch.setenv('MEDUSA_HOME', str(home))
     return home
+
+
+@pytest.fixture(autouse=True)
+def log_level():
+    """Records from INFO, as in Platform: what the user must read is info
+    and up."""
+    root = logging.getLogger()
+    level = root.level
+    root.setLevel(logging.INFO)
+    yield
+    root.setLevel(level)
 
 
 @pytest.fixture(autouse=True)

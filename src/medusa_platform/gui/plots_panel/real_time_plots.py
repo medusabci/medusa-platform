@@ -15,7 +15,7 @@ from matplotlib import transforms as mtransforms
 # MEDUSA-PLATFORM MODULES
 from scipy.ndimage import gaussian_filter1d
 from medusa_platform.acquisition import lsl_utils
-from medusa_platform import constants, errors, exceptions
+from medusa_platform import constants, errors, exceptions, logs
 
 # MEDUSA-KERNEL MODULES
 import medusa
@@ -24,6 +24,8 @@ from medusa.connectivity import amplitude_connectivity, phase_connectivity
 from medusa.plots import head_plots
 from medusa.settings_schema import *
 from medusa.utils import check_dimensions
+
+logger = logs.get_logger(__name__)
 
 
 class BaseSignalSettings(SettingsTree):
@@ -401,15 +403,13 @@ class BaseVisualizationSettings(SettingsTree):
         )
 
 
-
 class RealTimePlot(ABC):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
+    def __init__(self, uid, plot_state, theme_colors):
         super().__init__()
         # Parameters
         self.uid = uid
         self.plot_state = plot_state
-        self.medusa_interface = medusa_interface
         self.theme_colors = theme_colors
         # Style and  theme
         self.curve_color = self.theme_colors['THEME_SIGNAL_CURVE']
@@ -478,8 +478,7 @@ class RealTimePlot(ABC):
         self.worker = RealTimePlotWorker(
             self.plot_state,
             self.lsl_stream_info,
-            self.signal_settings,
-            self.medusa_interface)
+            self.signal_settings)
         self.worker.update.connect(self.update_plot_common,
                                    type=Qt.BlockingQueuedConnection)
         self.worker.finished.connect(self.destroy_plot)
@@ -731,8 +730,8 @@ class RealTimePlot(ABC):
 
 class TimeBasedPlot(RealTimePlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         self.t_in_graph = None
         self.curves = None
 
@@ -875,8 +874,8 @@ class TimeBasedPlot(RealTimePlot):
 
 class TimePlotMultichannel(TimeBasedPlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
 
         # Graph variables
         self.curves = None
@@ -1061,8 +1060,8 @@ class TimePlotMultichannel(TimeBasedPlot):
 
 class TimePlotSingleChannel(TimeBasedPlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         self.curr_cha = None
         self.y_range = None
 
@@ -1260,8 +1259,8 @@ class TimePlotSingleChannel(TimeBasedPlot):
 
 class FreqBasedPlot(RealTimePlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         self.curves = None
 
     def draw_x_axis_ticks(self):
@@ -1305,8 +1304,8 @@ class FreqBasedPlot(RealTimePlot):
 
 class PSDPlotMultichannel(FreqBasedPlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         self.curves = None
         self.cha_separation = None
 
@@ -1456,8 +1455,8 @@ class PSDPlotMultichannel(FreqBasedPlot):
 
 class PSDPlotSingleChannel(FreqBasedPlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         self.curr_cha = None
         self.y_range = None
 
@@ -1606,8 +1605,8 @@ class PSDPlotSingleChannel(FreqBasedPlot):
 
 class SpectrogramBasedPlot(TimeBasedPlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         # Init variables
         self.fft_size = None
         self.fft_hop = None
@@ -1795,8 +1794,8 @@ class SpectrogramPlot(SpectrogramBasedPlot):
     update rate
     """
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
 
         # Spectrogram variables
         self.time_window = None
@@ -2283,8 +2282,8 @@ class SpectrogramPlot(SpectrogramBasedPlot):
 
 class PowerDistributionPlot(SpectrogramBasedPlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         # Power distribution variables
         self.frequency_bands = None
         self.cmap = None
@@ -2574,8 +2573,8 @@ class PowerDistributionPlot(SpectrogramBasedPlot):
 
 class HeadBasedPlot(RealTimePlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         self.channel_set = None
         self.sel_channels = None
         self.win_s = None
@@ -2588,8 +2587,8 @@ class HeadBasedPlot(RealTimePlot):
 
 class TopographyPlot(HeadBasedPlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         self.topo_plot = None
         self.power_in_graph = None
         self.c_lim = None
@@ -2886,8 +2885,8 @@ class TopographyPlot(HeadBasedPlot):
 
 class ConnectivityPlot(HeadBasedPlot):
 
-    def __init__(self, uid, plot_state, medusa_interface, theme_colors):
-        super().__init__(uid, plot_state, medusa_interface, theme_colors)
+    def __init__(self, uid, plot_state, theme_colors):
+        super().__init__(uid, plot_state, theme_colors)
         # Graph variables
         self.conn_plot = None
         self.conn_in_graph = None
@@ -3040,13 +3039,11 @@ class RealTimePlotWorker(QThread):
     """
     update = Signal(np.ndarray, np.ndarray)
 
-    def __init__(self, plot_state, lsl_stream_info, signal_settings,
-                 medusa_interface):
+    def __init__(self, plot_state, lsl_stream_info, signal_settings):
         super().__init__()
         self.plot_state = plot_state
         self.lsl_stream_info = lsl_stream_info
         self.signal_settings = signal_settings
-        self.medusa_interface = medusa_interface
         self.fs = self.lsl_stream_info.fs
         # Get minimum chunk size to comply with the update rate
         self.update_rate = self.signal_settings.get_item_value(
@@ -3087,10 +3084,8 @@ class RealTimePlotWorker(QThread):
                         stopped=errors.PLOTS)
                     return
                 else:
-                    self.medusa_interface.log(
-                        msg='LSLStreamAppWorker is not receiving signal from '
-                            '%s. Trying to reconnect.' % self.receiver.name,
-                        style='warning')
+                    logger.warning('No signal from %s. Trying to '
+                                   'reconnect...', self.receiver.name, show=True)
                     continue
             chunk_times, chunk_data = self.preprocessor.transform(
                 chunk_times, chunk_data)

@@ -11,10 +11,10 @@ import matplotlib.pyplot as plt
 matplotlib.use('QtAgg')
 # MEDUSA-KERNEL IMPORTS
 from medusa import meeg
-from medusa_platform import paths
+from medusa_platform import errors, paths
 # MEDUSA IMPORTS
 from medusa_platform.gui.qt_widgets.eeg_channel_selection import EEGChannelSelectionPlot
-from medusa_platform.gui.qt_widgets.dialogs import MedusaDialog, warning_dialog
+from medusa_platform.gui.qt_widgets.dialogs import MedusaDialog
 from medusa_platform.gui import gui_utils as gu
 
 
@@ -147,10 +147,6 @@ class GeneralChannelSelection(MedusaDialog):
         msg.setStandardButtons(
             QMessageBox.Yes | QMessageBox.No)
         return msg.exec_()
-
-    def show_warning(self, text):
-        warning_dialog(message=text, title="Warning",
-                       theme_colors=self.theme_colors)
 
 
 class LSLGeneralChannelSelection(GeneralChannelSelection):
@@ -314,13 +310,11 @@ class LSLGeneralChannelSelection(GeneralChannelSelection):
                            msg_error = "The json file must include for all " \
                                        "channels the following labels: " \
                                        "“medusa_label” and ‘selected’."
-                           self.show_warning(msg_error)
-                           return
+                           raise errors.PlatformError(msg_error)
 
             else:
                 msg_error = "The json file is empty."
-                self.show_warning(msg_error)
-                return
+                raise errors.PlatformError(msg_error)
 
             # Check if json loaded corresponds to the channel set in use
             for i_ch, channel in enumerate(loaded_channel_dict):
@@ -328,8 +322,7 @@ class LSLGeneralChannelSelection(GeneralChannelSelection):
                         self.lsl_cha_info[i_ch][self.ch_label_field]):
                     msg_error = "The config file loaded does not correspond" \
                                 " to the channel set in use."
-                    self.show_warning(msg_error)
-                    return
+                    raise errors.PlatformError(msg_error)
 
             self.lsl_cha_info = loaded_channel_dict
             self.table_keys = []
@@ -711,19 +704,16 @@ class LSLEEGChannelSelection(GeneralChannelSelection):
                                        "channels the following labels: " \
                                        "“medusa_label”, “selected”, “x_pos” " \
                                        "and “y_pos”."
-                           self.show_warning(msg_error)
-                           return
+                           raise errors.PlatformError(msg_error)
             else:
                 msg_error = "The json file is empty."
-                self.show_warning(msg_error)
-                return
+                raise errors.PlatformError(msg_error)
             # Check if json loaded corresponds to the channel set in use
             for channel in loaded_channel_dict:
                 if channel[self.ch_label_field] not in self.interactive_selection.channel_set.l_cha:
                     msg_error = "The config file loaded does not correspond" \
                                 " to the EEG channel set in use."
-                    self.show_warning(msg_error)
-                    return
+                    raise errors.PlatformError(msg_error)
             # Get selected channels
             channels_selected = self.interactive_selection.channels_selected
             channels_selected['Labels'] = [channel["medusa_label"] for channel in loaded_channel_dict]
@@ -782,7 +772,6 @@ class ChannelSelectionTable(QTableWidget):
         header.setDefaultSectionSize(50)
         # Configure horizontal header
         # self.verticalHeader().hide()
-
 
 
 class CustomDoubleSpinBox(QDoubleSpinBox):

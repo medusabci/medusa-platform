@@ -1,5 +1,4 @@
 # BUILT-IN MODULES
-import logging
 import time, socket
 import warnings
 
@@ -11,10 +10,10 @@ from medusa import components
 from medusa import meeg
 
 # MEDUSA MODULES
-from medusa_platform import exceptions
+from medusa_platform import exceptions, logs
 from medusa_platform import utils
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 
 def get_lsl_streams(wait_time=0.1, force_one_stream=False, **kwargs):

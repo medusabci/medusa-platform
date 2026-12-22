@@ -3,7 +3,6 @@
 @version: 2.0 (05/05/2022)
 """
 
-import logging
 import selectors
 import socket
 import sys
@@ -16,8 +15,9 @@ import select
 import queue
 from contextlib import closing
 from abc import ABC, abstractmethod
+from medusa_platform import logs
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 
 class TCPClient(ABC):
@@ -98,8 +98,8 @@ class TCPClient(ABC):
         """
         # Check if the server is up
         if not self.is_socket_open(self.ip, self.port):
-            logger.warning('ERROR: Cannot connect! It seems that the server '
-                            'socket is not open yet')
+            logger.warning("Can't connect to %s:%s: the server isn't "
+                           "listening yet", self.ip, self.port)
             return
 
         # Open a TCP/IP socket

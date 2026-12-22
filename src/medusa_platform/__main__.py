@@ -5,7 +5,6 @@ Nothing here runs in the apps' processes: multiprocessing doesn't re-import a
 package's __main__ in its children. Process-wide setup is in __init__.py.
 """
 
-import logging
 import sys
 
 from medusa_platform import errors, logs
@@ -23,7 +22,7 @@ from medusa_platform.gui.main_window import GuiMainClass
 from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui.user_profile import login
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 
 def sign_in(accounts_manager):
@@ -60,7 +59,7 @@ def main():
             main_window = GuiMainClass(accounts_manager)
         except Exception as error:  # noqa: BLE001
             # The window that would show it doesn't exist: show it here
-            errors.use_queue(None)
+            logs.show_in(None)
             errors.report(error, doing='starting MEDUSA Platform')
             return 1
         logger.info('Main window open')

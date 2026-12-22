@@ -6,12 +6,14 @@ from PySide6.QtWidgets import QApplication
 # MEDUSA-KERNEL MODULES
 from medusa import components
 # MEDUSA MODULES
-from medusa_platform import resources, exceptions
+from medusa_platform import resources, exceptions, logs
 from medusa_platform import constants as mds_constants
 from medusa import meeg, emg, nirs, ecg
 # APP MODULES
 from . import app_constants
 from . import app_gui
+
+logger = logs.get_logger(__name__)
 
 
 class App(resources.AppSkeleton):
@@ -137,4 +139,4 @@ class App(resources.AppSkeleton):
         # Save recording
         rec.save(file_path)
         # Print a message
-        self.medusa_interface.log('Recording saved successfully')
+        logger.info('Recording saved: %s', file_path, show=True)

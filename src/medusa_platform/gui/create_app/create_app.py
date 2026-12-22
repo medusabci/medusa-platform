@@ -1,5 +1,4 @@
 # Built-in imports
-import logging
 import os
 # External imports
 from PySide6.QtUiTools import loadUiType
@@ -9,7 +8,6 @@ from medusa_platform.gui import gui_utils
 from medusa_platform import errors
 from medusa_platform import paths
 
-logger = logging.getLogger(__name__)
 
 # Load the .ui files
 create_app_dialog = loadUiType(

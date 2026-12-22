@@ -5,18 +5,15 @@ import importlib
 import time
 import warnings
 import os
-import queue
-import logging
 import webbrowser
 import fnmatch
-from logging.handlers import QueueHandler
 # EXTERNAL MODULES
 from PySide6.QtUiTools import loadUiType
 from PySide6.QtWidgets import *
 from PySide6.QtCore import *
 from PySide6.QtGui import *
 # MEDUSA MODULES
-from medusa_platform import api_client, errors
+from medusa_platform import api_client, errors, logs
 from medusa_platform import resources
 from medusa_platform.gui import background
 from medusa_platform.gui import gui_utils as gu
@@ -26,7 +23,7 @@ from medusa_platform import constants
 from medusa_platform import paths
 from medusa_platform.gui.qt_widgets.dialogs import ThreadProgressDialog
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 ui_plots_panel_widget = loadUiType(
     paths.resource('gui/ui_files/apps_panel_widget.ui'))[0]
@@ -326,8 +323,8 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                     except Exception:
                         # The settings module changed: the app's defaults
                         logger.warning("The app's settings don't fit its reloaded "
-                                       'code: using its defaults',
-                                       exc_info=True)
+                                       "code: it starts with its defaults.",
+                                       exc_info=True, show=True)
                         self.app_settings = None
             # Get app settings
             if self.app_settings is None or not same_sett_type:
@@ -370,20 +367,20 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                 self.toolButton_app_play.setIcon(
                     gu.get_icon("pause.svg", self.theme_colors, enabled=True))
                 # Feedback
-                self.medusa_interface.log("Run started")
+                logger.info("Run started", show=True)
             elif self.run_state.value is constants.RUN_STATE_RUNNING:
                 self.run_state.value = constants.RUN_STATE_PAUSED
                 self.toolButton_app_play.setIcon(
                     gu.get_icon("play.svg", custom_color=self.theme_colors[
                         'THEME_GREEN']))
                 # Feedback
-                self.medusa_interface.log("Run paused")
+                logger.info("Run paused", show=True)
             elif self.run_state.value is constants.RUN_STATE_PAUSED:
                 self.run_state.value = constants.RUN_STATE_RUNNING
                 self.toolButton_app_play.setIcon(
                     gu.get_icon("pause.svg", self.theme_colors, enabled=True))
                 # Feedback
-                self.medusa_interface.log("Run resumed")
+                logger.info("Run resumed", show=True)
 
     def app_stop(self, checked=None):
         """ Stops the run"""
@@ -391,7 +388,7 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             # Change state
             self.run_state.value = constants.RUN_STATE_STOP
             # Feedback
-            self.medusa_interface.log("Run stopped")
+            logger.info("Run stopped", show=True)
             # Enabling, disabling and changing the buttons in the toolbar
             self.toolButton_app_power.setDisabled(False)
             self.toolButton_app_power.setIcon(
@@ -428,8 +425,8 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                 except Exception:
                     # The settings module changed: the app's defaults
                     logger.warning("The app's settings don't fit its reloaded "
-                                   'code: using its defaults',
-                                   exc_info=True)
+                                   "code: it starts with its defaults.",
+                                   exc_info=True, show=True)
                     self.app_settings = None
         try:
             app_config_mdl = importlib.import_module(
@@ -447,7 +444,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             self.app_settings = app_settings_mdl.Settings()
         self.app_config_window = conf_window(
             self.app_settings,
-            medusa_interface=self.medusa_interface,
             working_lsl_streams_info=self.working_lsl_streams,
             theme_colors=self.theme_colors)
         self.app_config_window.close_signal.connect(
@@ -491,16 +487,21 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
     def on_app_installed(self, result, error):
         if error is None:
             return
-        if not isinstance(error, api_client.WebError):
-            # A bug, or a problem with the file itself (P2)
-            raise error
-        expired = isinstance(error, api_client.SessionExpired)
-        sign_in_again = dialogs.error_dialog(
-            str(error), "Couldn't install the app",
-            theme_colors=self.theme_colors, details=error.details,
-            action='Sign in again' if expired else None)
-        if sign_in_again is True:
-            self.sign_in_again()
+        if isinstance(error, api_client.SessionExpired):
+            # The one error whose dialog offers the fix: logged as the
+            # others, and shown here with its button
+            logger.warning("Couldn't install the app. %s", error, show=True)
+            if dialogs.error_dialog(
+                    str(error), "Couldn't install the app",
+                    theme_colors=self.theme_colors, details=error.details,
+                    action='Sign in again', warning=True) is True:
+                self.sign_in_again()
+            return
+        if isinstance(error, api_client.WebError):
+            raise errors.PlatformError("Couldn't install the app. %s" % error,
+                                       details=error.details) from error
+        # A bug, or a problem with the file itself (P2)
+        raise error
 
     def sign_in_again(self):
         """Signs in again to the same account, to get a new medusabci.com
@@ -511,8 +512,8 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
             email=accounts_manager.current_session.user_info['email'])
         login_dialog.exec()
         if login_dialog.success and not accounts_manager.signed_in_offline:
-            self.medusa_interface.log(
-                'Signed in again. You can install the app now.')
+            logger.info('Signed in again. You can install the app '
+                        'now.', show=True)
 
     def about_app(self, app_key):
         # dialogs.info_dialog(
@@ -569,13 +570,6 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         base_name = os.path.basename(app_file).split('.zip')[0]
         output_path = '%s/%s' % (dir_name, base_name)
 
-        # Create queue logger
-        log_queue = queue.Queue(-1)
-        queue_handler = QueueHandler(log_queue)
-        logger = logging.getLogger("package_app")
-        logger.setLevel(logging.INFO)
-        logger.addHandler(queue_handler)
-
         # Initialize progress dialog
         self.progress_dialog = ThreadProgressDialog(
             window_title='Packaging app...',
@@ -588,8 +582,7 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
         progress_dialog = self.progress_dialog
         background.run(
             lambda: self.apps_manager.package_app(
-                app_key, included_files, output_path, logger,
-                progress_dialog),
+                app_key, included_files, output_path, progress_dialog),
             self.on_app_packaged, parent=self)
 
     def on_app_packaged(self, result, error):
@@ -636,7 +629,7 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
     def play_session(self, checked=None):
         if self.fake_user is None:
             self.fake_user = FakeUser(
-                self.medusa_interface, self.app_state, self.run_state,
+                self.app_state, self.run_state,
                 self.session_config)
             self.fake_user.app_power.connect(self.on_play_session_app_power)
             self.fake_user.app_play.connect(self.app_play)
@@ -887,7 +880,6 @@ class AppBundleDialog(dialogs.MedusaDialog):
 
     def get_app_file(self):
         return self.file_path_line_edit.text()
-
 
 
 class AppsPanelGridWidget(QWidget):
@@ -1455,22 +1447,18 @@ class ConfigSessionDialog(dialogs.MedusaDialog):
         self.session_plan_table.remove_row()
 
     def check_session_plan(self, plan):
+        """Raises a PlatformError if the plan can't run."""
         # todo: check rec file paths to avoid unwanted loss of information if
         #  the file already exists
-        # Check app ids
         for i, run in enumerate(plan):
             if run['app_id'] is None:
-                dialogs.error_dialog(
-                    'Choose the app of run %i.' % (i + 1), 'Session plan',
-                    theme_colors=self.theme_colors, warning=True)
-                return False
-        return True
+                raise errors.PlatformError('Choose the app of run %i.' %
+                                           (i + 1))
 
     def save_session_config(self):
         # Get session config
         plan = self.session_plan_table.get_session_plan()
-        if not self.check_session_plan(plan):
-            return
+        self.check_session_plan(plan)
         # Update session config
         self.update_session_config(plan=plan)
         # Save file
@@ -1487,8 +1475,7 @@ class ConfigSessionDialog(dialogs.MedusaDialog):
     def on_accept(self):
         # Get session plan and check
         plan = self.session_plan_table.get_session_plan()
-        if not self.check_session_plan(plan):
-            return
+        self.check_session_plan(plan)
         # Update session config
         self.update_session_config(plan=plan)
         # Trigger accept event
@@ -1693,9 +1680,8 @@ class FakeUser(QThread):
     app_stop = Signal()
     session_finished = Signal()
 
-    def __init__(self, medusa_interface, app_state, run_state, session_config):
+    def __init__(self, app_state, run_state, session_config):
         super().__init__()
-        self.medusa_interface = medusa_interface
         self.app_state = app_state
         self.run_state = run_state
         self.session_config = session_config

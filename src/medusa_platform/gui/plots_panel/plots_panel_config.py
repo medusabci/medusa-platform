@@ -1,5 +1,4 @@
 # PYTHON MODULES
-import logging
 import os, json
 from math import floor
 
@@ -14,7 +13,7 @@ from medusa import components
 from medusa.settings_schema import *
 
 from medusa_platform.acquisition import lsl_utils
-from medusa_platform import errors, exceptions, constants
+from medusa_platform import errors, exceptions, constants, logs
 from medusa_platform import paths
 from medusa_platform import config_store
 
@@ -23,7 +22,7 @@ from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.gui import gui_utils as gu
 from medusa_platform.gui.plots_panel import real_time_plots
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 # Load the .ui files
 ui_plot_config_dialog = loadUiType(
@@ -1153,13 +1152,9 @@ class PlotsPanelConfigDialog(dialogs.MedusaDialog):
                     tab_config = PlotsTabConfig.from_serializable_obj(
                         tab_config)
                 except Exception:
-                    logger.warning('A tab of the saved plots could not be '
-                                   'loaded', exc_info=True)
-                    dialogs.error_dialog(
-                        "The plots configuration is corrupted. This "
-                        "may have occurred due to an external modification "
-                        "or a software update. Please reset the configuration "
-                        "to restore functionality.","Configuration Error")
+                    logger.warning(
+                        "A tab of the saved plots couldn't be loaded, so it "
+                        "starts empty.", exc_info=True, show=True)
                     tab_idx = self.tab_widget.count() - 1
                     tab_name = f"Panel {tab_idx + 1}"
                     tab_config = PlotsTabConfig(tab_name, n_rows=8, n_cols=8)

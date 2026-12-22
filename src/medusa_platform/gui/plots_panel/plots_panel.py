@@ -7,25 +7,26 @@ from PySide6.QtGui import *
 # MEDUSA MODULES
 from medusa.settings_schema import *
 from medusa_platform.gui.plots_panel import plots_panel_config, real_time_plots
-from medusa_platform import constants, errors, exceptions
+from medusa_platform import constants, errors, exceptions, logs
 from medusa_platform import paths
 from medusa_platform import config_store
 from medusa_platform.gui.qt_widgets import dialogs
 from medusa_platform.acquisition import lsl_utils
 from medusa_platform.gui import gui_utils as gu
 
+logger = logs.get_logger(__name__)
+
 
 class PlotsPanelWidget(QWidget):
     """ This widget implements the logic behind the plots panel.
     """
-    def __init__(self, lsl_config, plot_state, medusa_interface,
+    def __init__(self, lsl_config, plot_state,
                  plots_config_file_path, settings_folder, theme_colors):
         super().__init__()
 
         # Attributes
         self.lsl_config = lsl_config
         self.plot_state = plot_state
-        self.medusa_interface = medusa_interface
         self.theme_colors = theme_colors
         self.plots_handlers = list()
         self.undocked = False
@@ -54,9 +55,7 @@ class PlotsPanelWidget(QWidget):
         self.settings_folder = settings_folder
         self.plots_panel_config = config_store.load(
             self.plots_config_file_path, {'tabs': []},
-            constants.PLOTS_CONFIG_VERSION,
-            on_reset=lambda msg: self.medusa_interface.log(
-                msg, style='warning'))['tabs'] or None
+            constants.PLOTS_CONFIG_VERSION)['tabs'] or None
         self.update_plots_panel()
 
     def add_tab(self, tab_name):
@@ -115,11 +114,8 @@ class PlotsPanelWidget(QWidget):
     def open_plots_panel_config_dialog(self, checked=None):
         # Check errors
         if len(self.lsl_config['working_streams']) == 0:
-            dialogs.error_dialog('No LSL streams available. Please, '
-                                 'add at least 1 LSL stream to the workspace '
-                                 'before configuring the real-time charts',
-                                 'No LSL streams')
-            return
+            raise errors.PlatformError('Add an LSL stream before configuring '
+                                       'the real-time charts.')
         # Dashboard config window
         self.plots_panel_config_dialog = \
             plots_panel_config.PlotsPanelConfigDialog(
@@ -171,7 +167,6 @@ class PlotsPanelWidget(QWidget):
                         tab_plots_handlers[plot_uid] = plot_info['class'](
                             uid=plot_uid,
                             plot_state=self.plot_state,
-                            medusa_interface=self.medusa_interface,
                             theme_colors=self.theme_colors)
                         # Set settings
                         tab_plots_handlers[plot_uid].set_settings(
@@ -220,20 +215,18 @@ class PlotsPanelWidget(QWidget):
                         tab_plots_handlers[plot_uid].init_plot_common()
                         tab_plots_handlers[plot_uid].set_ready()
                     except exceptions.LSLStreamNotFound as e:
-                        msg = 'Plot %i. The LSL stream associated with this plot ' \
-                              'is no longer available. Please, reconfigure' % \
-                              (plot_uid)
-                        self.medusa_interface.log(msg, style='warning')
+                        logger.warning(
+                            'Plot %i: its LSL stream is no longer available. '
+                            'Configure the plot again.', plot_uid, show=True)
                         continue
                     except exceptions.UnspecificLSLStreamInfo as e:
                         # If this exception occurs, the error has already been
                         # displayed by method set_up_lsl_config in main_window, so
                         # it is not necessary to repeat information
-                        msg = 'Plot %i. There are more than one LSL stream that' \
-                              'can be associated with this plot. Disable weak ' \
-                              'search to avoid these issues. Please, ' \
-                              'reconfigure' % (plot_uid)
-                        self.medusa_interface.log(msg, style='warning')
+                        logger.warning(
+                            'Plot %i: more than one LSL stream matches it. '
+                            'Turn off weak search, or configure the plot '
+                            'again.', plot_uid, show=True)
                         continue
                     except KeyError as e:
                         msg = 'Plot %i. KeyError: %s The configuration of ' \

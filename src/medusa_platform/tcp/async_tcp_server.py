@@ -3,7 +3,6 @@
 @version: 2.0 (05/05/2022)
 """
 
-import logging
 import selectors
 import socket
 import sys
@@ -14,8 +13,9 @@ import io
 import time
 from abc import ABC, abstractmethod
 from contextlib import closing
+from medusa_platform import logs
 
-logger = logging.getLogger(__name__)
+logger = logs.get_logger(__name__)
 
 
 class TCPServer(ABC):
@@ -219,8 +219,6 @@ class TCPServer(ABC):
                                                   )
                                        )
                 time.sleep(1)
-        except Exception:
-            logger.exception('The discovery loop failed')
         finally:
             logger.debug('Discovery loop ended')
 
@@ -256,8 +254,6 @@ class TCPServer(ABC):
                             # monitoring the rest of them
                             self._close_client(message.client_ip + ':' +
                                                str(message.client_port))
-        except Exception:
-            logger.exception('The working loop failed')
         finally:
             logger.debug('Working loop ended')
 
@@ -346,7 +342,7 @@ class TCPServer(ABC):
         if client_address in self.clients:
             self.clients[client_address]['data'].send(msg)
         else:
-            logger.warning('Unknown client %s' % client_address)
+            logger.warning('Unknown client %s', client_address)
 
     # ---------------------------- ABSTRACT METHODS ----------------------------
     def send_command(self, client_addresses, msg):

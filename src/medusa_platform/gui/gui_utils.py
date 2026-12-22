@@ -105,7 +105,6 @@ def select_entry_combobox_with_data(combobox, entry_data, force_selection=False,
                 return
 
 
-
 # --------------------------- COLOR CONVERSION ------------------------------- #
 def hex_to_rgb(hex, scale=False):
     """ Converts an hexadecimal color string to a RGB tuple.

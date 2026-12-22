@@ -7,12 +7,14 @@ from PySide6.QtWidgets import QApplication
 from medusa import components
 from medusa import meeg, emg, nirs, ecg
 # MEDUSA MODULES
-from medusa_platform import resources, exceptions
+from medusa_platform import resources, exceptions, logs
 from medusa_platform import constants as mds_constants
 from medusa_platform.gui import gui_utils
 # APP MODULES
 from . import app_controller
 from . import app_constants
+
+logger = logs.get_logger(__name__)
 
 
 class App(resources.AppSkeleton):
@@ -57,26 +59,26 @@ class App(resources.AppSkeleton):
         return list(self.lsl_workers.values())[0]
 
     def send_to_log(self, msg):
-        """ Styles a message to be sent to the main MEDUSA log."""
-        self.medusa_interface.log(
-            msg, {'color': self.log_color, 'font-style': 'italic'})
+        """Unity's messages, in the log panel in italics and the accent
+        colour."""
+        logger.info(msg, show=True, style={'color': self.log_color,
+                                           'font-style': 'italic'})
 
     def manager_thread_worker(self):
-        TAG = '[apps/dev_app_unity/App/manager_thread_worker]'
         # Function to close everything
         def close_everything():
             # Notify Unity that it must stop
             self.app_controller.stop()
-            print(TAG, 'Close signal emitted to Unity.')
+            logger.info('Asked Unity to close')
             # Wait until the Unity server notify us that the app is closed
             while self.app_controller.unity_state.value != \
                     app_constants.UNITY_FINISHED:
                 pass
-            print(TAG, 'Unity application closed!')
+            logger.info('Unity closed')
             # Exit the loop
             self.stop = True
         # Wait until MEDUSA is ready
-        print(TAG, "Waiting MEDUSA to be ready...")
+        logger.info('Waiting for MEDUSA to be ready')
         while self.run_state.value != mds_constants.RUN_STATE_READY:
             time.sleep(0.1)
         # Wait until the app_controller is initialized
@@ -119,7 +121,7 @@ class App(resources.AppSkeleton):
             # Check for stop
             if self.run_state.value == mds_constants.RUN_STATE_STOP:
                 close_everything()
-        print(TAG, 'Terminated')
+        logger.info('Manager thread ended')
 
     def main(self):
         # 1 - Change app state to powering on
@@ -210,5 +212,5 @@ class App(resources.AppSkeleton):
         # Save recording
         rec.save(file_path)
         # Print a message
-        self.medusa_interface.log('Recording saved successfully')
+        logger.info('Recording saved: %s', file_path, show=True)
 
