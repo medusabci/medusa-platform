@@ -33,6 +33,14 @@ Guiding decisions. Each one simplifies the plan, so challenge these first:
 4. **One public surface for apps, stable within a major:** `medusa_platform.sdk`, plus kernel and medusa-style. Creating and customizing experiments is MEDUSA's main purpose, so the SDK is treated as a product with a stability promise (P14). Everything else in Platform is internal and free to change.
 5. **One locked environment per major, never modified by Platform itself.** Each major has its own Python and its own environment, built from its `uv.lock`. Nothing is shared between majors. Platform never runs `pip` on its own dependencies. The installer applies updates within a major from the release lockfile, with Platform closed (P15).
 6. **Unchanged in vNext:** the Platform ↔ Unity TCP protocol (existing `unity/` builds keep working; only their Python side is ported) and the panel structure of the GUI.
+7. **Once set up, Platform works without internet.** It is used in hospitals and labs with no internet access.
+   - Internet is needed only to set things up:
+     - installing or updating Platform;
+     - the first sign-in of an account on a computer;
+     - installing an app from the market, and the packages an app depends on.
+   - Everything else works offline, signing in included (P16).
+   - Every request is best effort: Platform never waits for the network, and a failed request it makes on its own shows nothing (P16).
+   - Starting Platform never installs anything (P2, P15).
 
 Target layout:
 
@@ -91,7 +99,7 @@ The boundary between phases 0 and 1 is app compatibility:
 | P13 | Rebuild real-time plots on kernel plot engines | High | High | Pending |
 | P14 | Public app SDK (`medusa_platform.sdk`) and templates | High | Medium | Pending |
 | P15 | One locked environment per major, updated in place by the installer | High | Medium | Pending |
-| P16 | Harden the medusabci.com client (TLS, timeouts) | Medium | Low | Pending |
+| P16 | Harden the medusabci.com client (TLS, timeouts) and its error messages | High | Medium | In progress |
 | P17 | Studies as BIDS datasets, created by a study wizard | High | High | Pending |
 
 ---
@@ -176,7 +184,7 @@ Why these places:
   - pip cannot create a third kind of copy (P5's build backend refuses). From P10 on, Platform also refuses to start, with an error, if its code is not in a `src\` folder next to a `pyproject.toml`.
 
 **Accounts.**
-- One account is signed in at a time (`session.json`). Restarting Platform keeps it signed in, which also allows offline use.
+- One account is signed in at a time (`session.json`). Restarting Platform keeps it signed in. Without internet, accounts already signed in on the computer can sign in again (P16 step 2).
 - Signing out deletes the token, so switching to another member's account always asks for their password. The server cannot revoke a token; changing the password does (P16).
 - Accounts are matched by their server id (`account.json`). If an alias changes on medusabci.com, Platform renames that account's folders at the next sign-in.
 - "Remove account from this PC" deletes only its state folder (settings, installed apps). Its user-data folder, with apps in development and recordings, is never deleted by Platform.
@@ -364,10 +372,16 @@ Apps come in two kinds, in two places (P1). Both are per MEDUSA account: Platfor
 
 Loader: apps are imported under a private namespace (`medusa_apps.<id>`) with `importlib.util.spec_from_file_location`, independent of the CWD and of the account folder. Validation is hand-written, with no JSON Schema dependency (the same approach as the kernel's recording schema). It checks required fields and types, the `id` pattern and uniqueness, that `requires_platform` is satisfied (`packaging.specifiers`), and that the entry modules for the `type` exist. An invalid app is listed as broken with the reason and is never imported, so it cannot break the loading of other apps.
 
-Dependencies go into the running major's environment (P15). Apps run as `multiprocessing` children of the Platform interpreter, so per-app virtual environments are out of scope. At every startup, Platform checks each app's dependencies against the environment and installs any that are missing. This covers workspace apps copied from a previous major, and the packages an update's exact sync removed (P15). In a per-machine install the environment is read-only for users, so installing a missing dependency asks for administrator rights. On install, the manifest `dependencies` are installed with `uv pip install --constraint <every package already in the environment, at its installed version>`: Platform's lock plus what other apps installed.
+Dependencies go into the running major's environment (P15). Apps run as `multiprocessing` children of the Platform interpreter, so per-app virtual environments are out of scope. On install, the manifest `dependencies` are installed with `uv pip install --constraint <every package already in the environment, at its installed version>`: Platform's lock plus what other apps installed.
 - uv resolves the whole set before touching the environment. An app can add packages, but anything that would change an installed version fails with a clear error naming the app and the conflicting package, and nothing is installed.
 - So an app can never break Platform or another app.
-- After a Platform update, the startup reinstall uses the same rule. An app whose dependencies no longer fit the new Platform is listed as incompatible, with the error, instead of breaking at run time.
+- Installing packages needs internet, and in a per-machine install, administrator rights (the environment is read-only for users). It is a setup step, done when the app is installed or created.
+- A Platform update syncs `env\` exactly, then reinstalls the dependencies of every app on the computer, read from their manifests (P15). The manifests are the only record of what the apps need, so nothing can drift: an uninstalled app's packages go away at the next update.
+
+**Starting Platform never installs anything** (principle 7). At every startup Platform only **checks**, offline, that each app's dependencies are installed and fit (installed package metadata, `packaging`):
+- An app whose dependencies are missing (e.g. a workspace app copied from the previous major) is listed as "needs setup", with the missing packages and an "Install dependencies" action.
+- An app whose dependencies no longer fit, because a Platform update couldn't reinstall them (P15), is listed as incompatible, with the conflict, instead of breaking at run time.
+- Neither is ever imported, and the other apps load normally.
 
 PyTorch is the exception, because the kernel never depends on it: a single "Install deep-learning support (CPU / CUDA)" action in Platform, not a per-app dependency.
 
@@ -382,10 +396,16 @@ Packaging: `package_app()` validates the manifest, then zips the app folder with
 - [ ] "Customize" action: copy an installed app into the workspace under a new `id`, rewriting its `manifest.json`.
 - [ ] The create-app wizard writes new apps into `workspace_apps_dir(account)` (with `git init`).
 - [ ] `apps/packaging.py`: move `package_app()` and `install_app_bundle()` out of `app_manager.py`, validate before packing, apply the exclusion list. Fix the progress value (`5 + file_counter//n_files*85` stays at 5 until the last file).
-- [ ] Install dependencies with `uv pip install --constraint`, pinning every installed package (`uv pip freeze`). Delete `check_app_dependencies()`, `install_app_dependencies()` and the `.bat` path.
+- [ ] Install dependencies with `uv pip install --constraint`, pinning every installed package (`uv pip freeze`), when an app is installed or created and from the "Install dependencies" action, with uv's cache in the program folder. The same function backs the command the installer runs after an update (P15), which reinstalls the dependencies of every app of every account on the computer. Delete `check_app_dependencies()`, `install_app_dependencies()` and the `.bat` path.
+- [ ] Offline dependency check at startup (installed metadata, no `uv`, no network): "needs setup" and "incompatible" states in the apps panel, with the reason. Nothing is installed at startup.
 - [ ] Test (key function): installing an app whose dependency conflicts with an installed package fails with an error, and leaves the environment unchanged.
 - [ ] "Install deep-learning support" action (PyTorch CPU or CUDA).
 - [ ] Round-trip test: template app → `package_app()` → bundle → `install_app_bundle()` → identical tree. Add tests for invalid manifests.
+- [ ] Clear messages for bundle errors, through P16's error dialog, saying what to do:
+  - not a market download (no `token` inside; today a bare `KeyError`);
+  - a damaged file;
+  - built for another Platform major (name both);
+  - already installed.
 - [ ] The create-app wizard renders a valid `manifest.json` from the templates (P14).
 - [ ] Document manifest v1 and both package layers in `medusa-docs`. Open a mirror in `medusa-web/TODO.md`: validate manifest v1 on upload, and use `requires_platform` instead of `target` in the versions API.
 
@@ -858,12 +878,17 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 
   Platform is installed in editable mode, so its code runs in place from `src\`; never `--no-editable`, which would leave a second, unused copy and fails anyway, because the build backend refuses wheel builds (P5). Platform's internal state lives in its own folder (P1), which the installer never writes to. Nothing is shared between majors, so v2028 can move to another Python version, and uninstalling one major never affects another. The Python minor version is fixed for a major's lifetime (3.13 for v2027). The path is stable within the major, so shortcuts and IDE settings (P14) never need updating.
 - **Updates within a major are applied in place.** Platform's `updates` module only **checks** (in a background thread, with a timeout, at most once a day) and **notifies**. The check reads the GitHub releases API, as today. "Update" runs the latest `medusa-installer` release: the copy in the program folder (`medusa_installer.exe`) if it is current (`install.json` records its version), otherwise a fresh download into `cache_dir()`, so Platform itself never writes the program folder. It runs the installer with `--update <tag> --path <program_dir()>`, and Platform exits. The installer then:
-  1. Downloads the tag's source archive from GitHub, extracts it to a staging folder, swaps it in for `src\`, `pyproject.toml`, `uv.lock` and `build_backend\` by renaming, and runs `uv sync --frozen --no-dev` (`UV_PROJECT_ENVIRONMENT=env`) to bring `env\` to the new lock.
-  2. Replaces its own copy in the program folder if it ran from a newer download, and relaunches Platform.
+  1. Downloads the tag's source archive from GitHub, extracts it to a staging folder, swaps it in for `src\`, `pyproject.toml`, `uv.lock` and `build_backend\` by renaming, and runs `uv sync --frozen --no-dev` (`UV_PROJECT_ENVIRONMENT=env`) to bring `env\` exactly to the new lock.
+  2. Reinstalls the apps' packages, which the exact sync removed (below).
+  3. Replaces its own copy in the program folder if it ran from a newer download, and relaunches Platform.
 
-  An exact sync removes packages that are not in the lock, so on its next start Platform reinstalls any missing app dependencies (P2). The installer knows nothing about apps.
+  The sync is exact, so `env\` is always the release's lock plus what the apps need, with nothing left over from earlier releases.
+  - The update already has internet and, in a per-machine install, administrator rights, so it reinstalls the apps' packages itself. Platform never has to install anything after an update, so it works offline right away (principle 7).
+  - The installer runs a Platform command for this, so it knows nothing about apps. The command finds every account on the computer and its apps (installed and workspace), as the apps panel does for one account, and installs each app's manifest `dependencies` with P2's own function (`uv pip install --constraint`, against everything already installed). uv's cache is in the program folder (installer I2), so this downloads only what the new lock changed.
+  - In a per-machine install, the environment is shared by every Windows user, and each one keeps their accounts and apps in their own profile (P1). The command runs elevated there, and reads each profile Windows lists (`ProfileList` in the registry); administrators can read them by default. It reads only the apps' manifests.
+  - An app whose packages don't fit the new lock is named in the update's summary, and Platform lists it as incompatible (P2). The other apps are reinstalled normally.
 
-  uv downloads and prepares every package before it touches the environment, so a network failure leaves the current version intact, and running the update again repairs an interrupted one. There is no rollback copy: a broken release is fixed by the next patch, or the installer reinstalls a given version. Kernel updates arrive only inside Platform releases. In a per-machine install, the update asks for administrator rights (UAC). Without them, Platform tells the user to contact their administrator.
+  uv downloads and prepares every package before it touches the environment, so a network failure during the sync leaves the current version intact. If the network fails while the apps' packages are being reinstalled, the update says so, Platform lists those apps as "needs setup", and running the update again finishes it. There is no rollback copy: a broken release is fixed by the next patch, or the installer reinstalls a given version. Kernel updates arrive only inside Platform releases. In a per-machine install, the update asks for administrator rights (UAC). Without them, Platform tells the user to contact their administrator.
 - **A new major is a new program folder.** The installer asks whether to keep the previous major, which is useful for a study in progress or for apps not yet ported. The previous major stays in *Apps & features* until the user removes it.
 - **Launcher: `env\Scripts\medusa_platform.exe`**, the MEDUSA launcher from `medusa-platform-exe` (P5 step 3). It replaces today's `medusa.exe` with a product-specific name, since other MEDUSA components may ship launchers later.
   - It is a Python host: it runs Platform inside its own process, with no console window. Task Manager, the firewall prompt and the volume mixer show "MEDUSA", with the apps' processes nested inside.
@@ -886,7 +911,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 - [ ] Reduce `updates_manager.py` to `updates.py`: check the latest release (background, timeout), show a dialog with the release notes, make sure the local installer is the latest `medusa-installer` release, and launch it with `--update <tag> --path <program_dir()>`. Delete `update_platform()`, `utils.execute_shell_commands()` and `utils.restart()`. The kernel's update path is already gone (P5 step 4).
 - [ ] Set the AppUserModelID in `system.py` (P10). It must match the shortcuts' (installer I3) so the taskbar groups MEDUSA's windows under one button.
 - [ ] Release process stays a tag + GitHub release, with nothing to build or upload. Release-notes parameters (`@@VERSION_PARAMETERS`) are kept only where something still reads them (e.g. the "what's new" text); `PYTHON_VERSIONS` is replaced by `.python-version` (P5).
-- [ ] Platform: re-check and reinstall missing app dependencies at startup (P2), so they survive an update.
+- [ ] Updates sync `env\` exactly, then run Platform's command that reinstalls the dependencies of every app on the computer (P2), naming any app that no longer fits. In a per-machine install it covers every Windows user's profile (`paths` gains the per-profile locations; the registry lookup goes in `system.py`, P10). Mirror in `medusa-installer/TODO.md` (I4 update mode).
 - [x] Mirror in `medusa-installer/TODO.md`: I1–I7 (written; the repo still needs its `AGENTS.md`).
 - [x] Installer: on a new major, a "keep previous major?" prompt (`medusa-installer/TODO.md` I4).
 - [x] Mirror in `medusa-platform-exe/TODO.md`: X1–X2, the Python host launcher (P5 step 3).
@@ -902,49 +927,119 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 
 ---
 
-## P16 — Harden the medusabci.com client
+## P16 — Harden the medusabci.com client and its error messages
 
 **Problem**
 
 - Every request in `user_session.py` catches `SSLError` and **retries with `verify=False`**. That includes `/login/`, which posts the user's password, so any TLS interception (corporate proxy, captive portal, attacker) gets a silent downgrade instead of an error.
-- No request in Platform sets a timeout, so a dead network can freeze the GUI.
-- The server URL is duplicated in `user_session.py` and `updates_manager.py`, each method handles errors differently (the file's own `TODO`s say so), and the session object is pickled to disk (P1).
+- No request in Platform sets a timeout, so a dead network can freeze the GUI. At start, the GitHub releases and app-versions requests run before the main window shows.
+- The server URL is duplicated in `user_session.py` and `updates_manager.py`, and each method handles errors differently (the file's own `TODO`s say so).
+- **Platform can't always be used without internet** (checked 2026-12-22):
+  - Signing in always needs the server. With no saved session (a new computer, or after signing out), Platform can't be used offline at all.
+  - On a network that drops outside traffic without answering, as hospital firewalls do, the main window took 11 s to build. Two requests at start (GitHub releases, app versions) each wait for the 5 s connection timeout before the window shows. Before step 1 they had no timeout at all.
+- **Server answers reach the user badly** (reviewed against medusa-web on 2026-12-22):
+  - Installing a market download with an expired session says "You do not have permission to install this app", whoever the licence belongs to. The server checks the session before the licence owner, and Platform reads every 401 as a permission problem.
+  - "The licence was issued for another user" (400) appears only in the log panel, as `AuthenticationError: …` followed by `[Process: …] [Thread: …]`. The install dialog shows `ERROR: …`.
+  - 429 (too many sign-ins), 5xx and maintenance pages reach the user as raw HTML or JSON. At start, the app-versions request logs them as errors.
+  - Offline, Help → Check for updates says "There are no available updates", then opens the website.
 
 **Proposed solution**
 
-One `accounts/api_client.py` with a single `requests.Session`:
+One `src/api_client.py` (P10 moves it to `accounts/`; `src/accounts/` holds the apps until P2), with a single `requests.Session`:
 - TLS verification is always on. `truststore` makes Python use the Windows certificate store, which fixes the institutional-proxy SSL errors that the `verify=False` fallback was probably working around.
-- Every request has an explicit timeout.
-- One error mapping: offline / authentication / server.
+- Every request has an explicit timeout: 5 s to connect, 20 s for the answer.
 - The base URL lives in one constant.
+- Errors are exception classes that carry a **message for the user** (what happened and what to do) and, apart, **technical details** (method, URL, status, server reference).
 
-Session persistence stores only user info and the token (P1).
+How errors are shown depends on who started the request:
+- **The user** (sign in, install an app, Help → Check for updates): a dialog with the message, and the technical details under "Show details".
+- **Platform, on its own** (the Platform and app update checks at start): in the background, so nothing waits for them. Nothing is shown when offline or when the server doesn't answer, which is the normal state in many hospitals; any other failure logs one warning line; never a dialog.
 
-Server contract the client relies on (medusa-web, reviewed 2026-12-18):
+Every answer and its message:
+
+| Answer | Where | Today | Message |
+|---|---|---|---|
+| No internet (name lookup or connection fails) | every request | sign in: "Host unreachable"; install: "Failed to connect to https://www.medusabci.com/api…" | "Can't connect to medusabci.com. Check your internet connection." |
+| No answer within the timeout | every request | waits forever, window frozen | "medusabci.com didn't answer. Try again in a few minutes." |
+| Certificate check fails | every request | retries without verification, sending the password | "Couldn't make a secure connection to medusabci.com. A proxy or a Wi-Fi sign-in page may be intercepting it: open a web page to sign in to the network, or ask your IT department." |
+| 500 (JSON with `ref`) | every request | raw server text | "medusabci.com had an internal error. Try again later. If it keeps happening, tell us reference `<ref>`." |
+| 502, 503, 504 (maintenance, proxy) | every request | raw HTML | "medusabci.com isn't available right now. Try again later." |
+| Other status | every request | raw server text | "medusabci.com gave an unexpected answer (HTTP `<code>`)." |
+| No internet, account already signed in on this computer | sign in | "Host unreachable" | signs in without internet (step 2); the log says that the market and updates need internet |
+| No internet, account never signed in on this computer | sign in | "Host unreachable" | "Can't connect to medusabci.com. The first sign-in on a computer needs internet." |
+| 401 `Incorrect user or password` | sign in | "Incorrect email or password" | unchanged |
+| 401 `Account not confirmed…` | sign in | the server's text | "Your account isn't confirmed yet. We've sent you a new confirmation email: open its link, then sign in." |
+| 429 (10 per minute) | sign in | raw HTML in an error dialog | "Too many sign-in attempts. Wait a minute and try again." |
+| 400 | install | the 400 text, only in the log | "This file was downloaded by another MEDUSA account. Market downloads are personal: download the app again signed in as `<alias>`, and install that file." |
+| 401 | install | "Access denied. You do not have permission to install this app…" | "Your sign-in has expired (a password change or a year after signing in ends it). Sign in again to install apps." |
+| 404 | install | "This download is not licensed by MEDUSA…" | "This file isn't a MEDUSA market download, or its app has been removed from the market." |
+| App id not in the market | app versions at start | an error in the log | one warning: "`<app>` is no longer in the market. It keeps working, without updates." |
+| Update check fails | Help → Check for updates | "There are no available updates", then opens the website | "Couldn't check for updates: `<reason>`" |
+
+Server contract the client relies on (medusa-web, reviewed 2026-12-18 and 2026-12-22):
 - **Token:** the Flask session cookie set by `/api/login/` (signed, not encrypted). It is marked as a Platform session, which keeps it valid for 365 days instead of the web's 30. It closes when the account's password changes.
   - There is no logout endpoint, so signing out in Platform only deletes the local copy. A copy taken before sign-out stays valid until the password changes.
 - **`/api/login/`:** limited to 10 attempts per minute. A 401 with exactly `Account not confirmed. Check your email.` means the password was right but the account is unconfirmed (the server re-sends the email). Both sides compare this text, so it must not change.
-- **`/get-license-key/`:**
-  - 400: the licence was issued to another account.
-  - 401: not signed in, or the licence has been used.
-  - 404: the bundle's token is not a licence from this site.
+- **`/get-license-key/`** (installing a market download). The server checks, in this order:
+  - 404: the bundle's token is not a licence from this site. That includes an app removed from the market, whose licences are deleted.
+  - 401: the request carries no valid session. The route also answers 401 for a used licence, but nothing ever marks a licence as used, so a download installs on any PC of the same account.
+  - 400: the licence was issued to another account. A malformed request (missing parameter) is a 400 too, but only a Platform bug causes one.
+- **Error bodies:** in the API, 401 and 500 are JSON (`{"msg"}`, `{"error", "ref"}`); 400, 404 and 429 are HTML pages. Platform reads only status codes, `msg` on the sign-in 401, and `ref` on a 500.
+- **No medusa-web change is needed:** every case above is told apart by endpoint and status code, which released Platforms rely on too.
 - **`/get-medusa-apps-versions/`:** besides returning versions, the server counts each call as a Platform start in its usage statistics. When update checks move to once a day (P15), keep one call per start, or agree a dedicated endpoint with medusa-web.
 
 **Required changes**
 
-- [ ] Write `api_client.py` (verification always on, `truststore`, timeouts, error mapping), and port `UserSession` and `updates` to it.
-- [ ] Map the server contract above in one place, with mocked-server tests for each status code.
-- [ ] Remove every `verify=False` fallback.
-- [ ] Persist the session as JSON (P1).
-- [ ] Add tests against a mocked server.
+In implementation order; one commit per step.
+
+*Step 1 — one client: TLS always verified, timeouts* (done)
+- [x] `src/api_client.py`: `ApiClient`, a `requests.Session` with the base URL, timeouts and verification always on. Passing `verify=` or `timeout=None` raises. Transport failures and 5xx become `Offline`, `TimedOut`, `InsecureConnection` and `ServerUnavailable`, with the transport messages of the table above.
+- [x] `main.py`: `truststore.inject_into_ssl()` before any request; `truststore` in `pyproject.toml`.
+- [x] `user_session.py`: sign-in, licence key and app versions through the client. The four `verify=False` retries, the unused `ping()` and the duplicated server URL are gone.
+- [x] The GitHub releases request (`utils`) and the update download (`updates_manager`) go through the client.
+- [x] The app documentation action (`apps_panel`) opens the market page without checking it first. The market redirects anonymous requests to its login page (200), so the check never detected a missing app.
+- [x] `AppManager.check_updates()` no longer stops the apps panel from being built when the request fails: silent when offline or when the server doesn't answer, one warning in the log otherwise. The sign-in dialog shows the client's message instead of "Host unreachable".
+- [x] Tests (key functions): a certificate error raises `InsecureConnection` and is never retried; every request carries a timeout and verifies certificates.
+- [x] Checked live with `truststore`: medusabci.com and GitHub answer; a certificate that doesn't match raises `InsecureConnection`; an address that never answers raises `TimedOut` after 5 s; an unknown host raises `Offline`.
+- [x] Smoke test, online and with the network off: sign-in, wrong password, start, install from the market, Help → Check for updates (2026-12-22).
+
+*Step 2 — Platform works without internet*
+- [ ] **Offline sign-in.** When the server can't be reached, the sign-in dialog checks the email and password against the accounts already signed in on this computer, and signs in without internet.
+  - Each online sign-in saves a password verifier in `account.json`: `hashlib.scrypt` with a random salt, never the password.
+  - The offline session has the account's info but no server cookie. Installing from the market asks to sign in again once there is internet (step 3).
+  - The first sign-in of an account on a computer needs internet.
+  - Offline sign-in never expires: a computer can stay offline indefinitely. A password changed on medusabci.com replaces the saved verifier at the next online sign-in; until then the old password still works offline on that computer.
+  - "Remove account" deletes the verifier with the account's state, so its confirmation says that signing in again on this computer will need internet.
+- [ ] **Requests Platform makes on its own run in the background**: the GitHub releases and app-versions checks at start. The window opens at once, and the results arrive through a Qt signal (update badges in the apps panel, the Platform update dialog). P15 later reduces these checks to once a day.
+- [ ] Tests (key functions):
+  - the main window is built while the requests at start are still waiting on a network that never answers;
+  - offline sign-in accepts the right password for an account known on this computer, and refuses a wrong password or an unknown account.
+
+*Step 3 — every server answer gives a clear message*
+- [ ] `api_client.py`: each answer in the table above becomes its error, by endpoint and status code.
+- [ ] `dialogs`: one dialog for these errors, with a title, the message and "Show details".
+- [ ] Sign-in (`login.py`), install (`app_manager.install_app_bundle`), Help → Check for updates and the checks at start show the errors as above.
+- [ ] An expired session offers "Sign in again" for the same account; the user then installs again.
+- [ ] Tests against a mocked server (a fake transport on the session, no new dependency): each row of the table gives its error.
+- [ ] Try the real cases once against medusabci.com: wrong password, a download from another account, an expired session (change the password on the web), and offline.
+
+*Done earlier*
+- [x] The session is saved as JSON, with only the user info and the cookie (P1 step 3).
 
 **Dependencies**
 
-- P1.
+- P1 (done).
+- P15 moves the update checks to a background thread and keeps these messages.
+- P2's install rewrite shows bundle errors through the same dialog.
 
 **Open questions**
 
 - Token in the OS keyring, or in `session.json` in the state folder? (Proposed: JSON for vNext. A keyring is per Windows user too, so it adds nothing on a shared lab PC. There, signing out is what protects an account, P1.)
+
+**Decided** (2026-12-22)
+
+- Offline sign-in checks the password against the saved verifier, for accounts already signed in on the computer. A new account needs internet for its first sign-in there.
+- No local accounts without medusabci.com, and no offline installer in vNext (`medusa-installer` I7). Internet is needed to set a computer up; once it is set up, Platform works offline (principle 7).
 
 ---
 
@@ -1034,7 +1129,7 @@ A study **is** a BIDS dataset. It follows the kernel 2.0 philosophy:
 
 - Which BIDS raw format for EEG/EMG: BrainVision (`pybv`, a small MNE-ecosystem writer) or EDF/BDF? BIDS accepts both for EEG. NIRS needs SNIRF.
 - Should BIDS raw files be written at every recording, or exported on demand ("Export study to BIDS")? Proposed: at every recording, so the study is always a valid dataset; the native file in `sourcedata\` keeps everything MEDUSA-specific.
-- Run the official BIDS validator (a Deno/JS tool) from Platform, or only the kernel's schema checks?
+- Run the official BIDS validator (a Deno/JS tool) from Platform, or only the kernel's schema checks? (Proposed: the kernel's checks. They use the BIDS schema the kernel ships, so they work offline (principle 7). The official validator downloads itself through Deno on first use, so it could only be an optional extra, when there is internet.)
 
 ---
 
