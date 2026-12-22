@@ -280,10 +280,14 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
 ## 7. Tests and CI
 
 - **`tests/` (pytest) covers key functions only**: those whose bugs would be silent, would destroy data, or would break every app at once.
-  - Today that is `paths`, `config_store` and `accounts_manager`.
+  - Today that is `paths`, `config_store`, `accounts_manager`, and Platform starting: `test_main_window.py` builds the main window with every panel for a test account, closes it, and fails on any error a panel reports.
   - GUI layout, dialog defaults and resource paths are left to the manual smoke test (§11).
   - Policy and planned targets: TODO P6.
-- Run: `uv run pytest tests`. Every test runs with `MEDUSA_HOME` in a temporary folder, so nothing touches your real state or data.
+- Run: `uv run pytest tests`. `tests/conftest.py` makes every test run:
+  - with `MEDUSA_HOME` in a temporary folder, so nothing touches your real state or data;
+  - as on a PC with no internet: host names don't resolve, so `requests` and `urllib` raise their usual connection errors, while local sockets still work;
+  - with Qt offscreen, sharing one `QApplication` (the `qapp` fixture).
+- A modal dialog would block a test forever. `test_main_window.py` intercepts `QDialog.exec` / `exec_`; Qt's static dialogs (`QMessageBox.question()`, `QFileDialog.getOpenFileName()`…) can't be intercepted, and pytest prints every thread's traceback after 60 s.
 - **Lint:** `uv run ruff check`, with only the rules for code that cannot run (syntax errors, undefined names). Style rules come as TODO P10–P14 rewrite the code. Ruff cannot check names in files with `import *`.
 - **CI:** `.github/workflows/tests.yml`, on Windows, on every push to `developers` and `master` and every pull request.
   - It runs `uv sync --locked`, which fails if `uv.lock` is out of date with `pyproject.toml`, then ruff, then pytest.

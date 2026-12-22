@@ -39,6 +39,10 @@ dev = [
 # Not an installable package until TODO.md P10. Developers: see README.md
 package = false
 
+[tool.pytest.ini_options]
+# A test stuck for 60 s (e.g. on a modal dialog) prints where every thread is
+faulthandler_timeout = 60
+
 [tool.ruff]
 # Apps are separate repositories
 extend-exclude = ["src/accounts"]

@@ -81,7 +81,7 @@ The boundary between phases 0 and 1 is app compatibility:
 | P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
 | P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
 | P5 | `pyproject.toml` + `uv.lock` on Python 3.13; drop UTF-16 `requirements.txt`; MEDUSA launcher | High | Medium | Done (signed launcher release: `medusa-platform-exe` X2) |
-| P6 | Tests and CI | High | Medium | In progress |
+| P6 | Tests and CI | High | Medium | Done (more key tests arrive with P2, P12–P14, P16, P17) |
 | P7 | Versioned account-config schema | — | — | Discarded (merged into P1) |
 | P8 | Isolate Windows dependency behind an `os/` package | — | — | Discarded (merged into P10) |
 | P9 | Rename `cont_rec/continious_recording.py` | — | — | Discarded (superseded by P12) |
@@ -595,9 +595,15 @@ In implementation order; one commit per step.
 - [x] `pyproject.toml`: `ruff` in the `dev` group (locked in `uv.lock`); `[tool.ruff]` excludes `src/accounts` (apps are separate repos) and selects the rules above.
 - [x] `AGENTS.md` §7 and §11, README: CI and `uv run ruff check`.
 
-*Step 2 — "Platform starts" test*
-- [ ] `tests/test_main_window.py`: builds the main window offscreen for a test account, with network calls stubbed, and fails on any error a panel raises. It replaces the offscreen check run by hand in P1 and P5.
-- [ ] `conftest.py`: Qt offscreen and one `QApplication` for the test session.
+*Step 2 — "Platform starts" test* (done)
+- [x] `tests/test_main_window.py`: signs in a test account, builds the main window with every panel (study mode on, so the studies panel too), waits for the panels' error queue to drain, closes the window, and checks that the config was saved.
+  - It fails on any error the window reports, and on any modal dialog, which it intercepts so the test can't block.
+  - It replaces the offscreen check run by hand in P1 and P5.
+  - Checked by breaking things on purpose: a panel that fails to build and an error sent through the queue both make it fail.
+- [x] `conftest.py`:
+  - Qt offscreen and one `QApplication` for the session (`qapp`);
+  - **no internet** in every test: host names don't resolve, so `requests` and `urllib` fail as on an offline PC while local sockets work. The main window is tested as an offline lab PC would start it, with nothing stubbed in Platform's code.
+- [x] `pyproject.toml`: `faulthandler_timeout = 60`, so a stuck test prints every thread's traceback.
 
 **Dependencies**
 

@@ -1,10 +1,15 @@
 """Shared test setup.
 
 Only key functions are tested: those whose bugs would be silent or would
-destroy data (see TODO.md P6). Every test runs with MEDUSA_HOME pointing at a
-temporary folder, so no test touches the real ~/MEDUSA or %LOCALAPPDATA%.
+destroy data (see TODO.md P6). Every test runs:
+- with MEDUSA_HOME pointing at a temporary folder, so no test touches the
+  real ~/MEDUSA or %LOCALAPPDATA%;
+- as on a PC with no internet;
+- with Qt offscreen, so no window opens.
 """
 
+import os
+import socket
 import sys
 from pathlib import Path
 
@@ -14,6 +19,12 @@ import pytest
 # top-level modules in src/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+
+_LOCAL_HOSTS = {None, '', 'localhost', '127.0.0.1', '::1',
+                b'localhost', b'127.0.0.1', b'::1'}
+_getaddrinfo = socket.getaddrinfo
+
 
 @pytest.fixture(autouse=True)
 def medusa_home(tmp_path, monkeypatch):
@@ -21,3 +32,22 @@ def medusa_home(tmp_path, monkeypatch):
     home = tmp_path / 'medusa_home'
     monkeypatch.setenv('MEDUSA_HOME', str(home))
     return home
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Every host name but this PC's fails to resolve, so requests and urllib
+    raise the same connection errors as on a PC with no internet. Local
+    sockets (TCP to child processes) still work."""
+    def getaddrinfo(host, *args, **kwargs):
+        if host not in _LOCAL_HOSTS:
+            raise socket.gaierror(socket.EAI_NONAME, f'No internet in tests ({host})')
+        return _getaddrinfo(host, *args, **kwargs)
+    monkeypatch.setattr(socket, 'getaddrinfo', getaddrinfo)
+
+
+@pytest.fixture(scope='session')
+def qapp():
+    """The QApplication, created once: Qt allows one per process."""
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
