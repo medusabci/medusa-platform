@@ -110,26 +110,41 @@ def info_dialog(message, title, theme_colors=None):
     return msg.exec_()
 
 
-def error_dialog(message, title, theme_colors=None):
+def error_dialog(message, title, theme_colors=None, details=None,
+                 action=None):
     """ Shows an error dialog with an 'Ok' button that displays the input
     message.
 
     :param message: string
-        Message to display
+        Message to display: what happened and what to do
     :param title: string
         Window title
+    :param details: string
+        Technical details (e.g. api_client.WebError.details), shown under
+        Qt's "Show Details..." button
+    :param action: string
+        Label of a button that does something about the error, shown with
+        'Cancel' instead of 'Ok'. The dialog then returns True if it was
+        clicked.
     """
     msg = QMessageBox()
     msg.setIcon(QMessageBox.Critical)
     msg.setText(message)
     msg.setWindowTitle(title)
-    msg.setStandardButtons(QMessageBox.Ok)
+    if details:
+        msg.setDetailedText(details)
     msg.setWindowIcon(QIcon(paths.resource('gui/images/medusa_task_icon.png')))
     msg.setWindowFlags(msg.windowFlags() | Qt.WindowStaysOnTopHint)
     theme_colors = gui_utils.get_theme_colors('dark') if \
         theme_colors is None else theme_colors
     stl = gui_utils.set_css_and_theme(msg, theme_colors)
-    return msg.exec_()
+    if action is None:
+        msg.setStandardButtons(QMessageBox.Ok)
+        return msg.exec_()
+    action_button = msg.addButton(action, QMessageBox.AcceptRole)
+    msg.addButton(QMessageBox.Cancel)
+    msg.exec_()
+    return msg.clickedButton() is action_button
 
 
 def warning_dialog(message, title, theme_colors=None):

@@ -276,9 +276,9 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         if error is None or \
                 isinstance(error, (api_client.Offline, api_client.TimedOut)):
             return
-        if isinstance(error, (api_client.WebError, ConnectionError)):
+        if isinstance(error, api_client.WebError):
             self.medusa_interface.log(
-                f"Couldn't check for {what} updates. {error}".strip(),
+                f"Couldn't check for {what} updates. {error}",
                 style='warning')
             return
         raise error
@@ -817,15 +817,37 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def open_help_updates(self, checked=None):
         check, exclude_prereleases = \
             self.updates_manager.show_check_for_updates_dialog()
-        if check:
-            res = self.check_updates(exclude_prereleases=exclude_prereleases)
-            if all(not item for item in res):
-                info_dialog('There are no available updates for MEDUSA\u00A9 '
-                            '%s. Check our website to find more recent '
-                            'versions' % self.platform_release_info['version'],
-                            'No updates', theme_colors=self.theme_colors)
-                return webbrowser.open(
-                    'https://www.medusabci.com/solutions/medusa-platform/')
+        if not check:
+            return
+        # Asks GitHub again, in the background: the answer from the start may
+        # be missing (no internet then) or old
+        self.set_status('Checking for updates...')
+        background.run(
+            self.updates_manager.fetch_platform_versions,
+            lambda versions_info, error: self.on_checked_for_updates(
+                versions_info, error, exclude_prereleases),
+            parent=self)
+
+    @exceptions.error_handler(scope='general')
+    def on_checked_for_updates(self, platform_versions_info, error,
+                               exclude_prereleases):
+        self.set_status('Ready')
+        if error is not None:
+            if not isinstance(error, api_client.WebError):
+                raise error
+            error_dialog(f"Couldn't check for updates: {error}",
+                         'Check for updates', theme_colors=self.theme_colors,
+                         details=error.details)
+            return
+        self.updates_manager.platform_versions_info = platform_versions_info
+        res = self.check_updates(exclude_prereleases=exclude_prereleases)
+        if all(not item for item in res):
+            info_dialog('There are no available updates for MEDUSA\u00A9 '
+                        '%s. Check our website to find more recent '
+                        'versions' % self.platform_release_info['version'],
+                        'No updates', theme_colors=self.theme_colors)
+            return webbrowser.open(
+                'https://www.medusabci.com/solutions/medusa-platform/')
 
     @exceptions.error_handler(scope='general')
     def open_help_about(self, checked=None):

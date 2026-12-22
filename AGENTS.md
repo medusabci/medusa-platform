@@ -257,7 +257,10 @@ The `.zip` format is not versioned or documented (see TODO P3).
   - Never assume Windows outside the points where Platform interacts with the OS. They will live in `system.py` (TODO P10).
 - **HTTP only through `api_client`**, never `requests` or `urllib` directly.
   - Certificate verification can't be turned off, and every request has a timeout. Passing `verify=` or `timeout=None` raises.
-  - Failures raise `api_client.WebError` subclasses (`Offline`, `TimedOut`, `InsecureConnection`, `ServerUnavailable`), whose `str()` is a message for the user and whose `details` are for the log.
+  - Every failed request raises an `api_client.WebError` subclass, whose `str()` is a message for the user (what happened and what to do) and whose `details` are for the log.
+    - No usable answer: `Offline`, `TimedOut`, `InsecureConnection`, `ServerUnavailable` (5xx).
+    - A refusal: `user_session` maps each endpoint's status codes to `WrongPassword`, `AccountNotConfirmed`, `TooManyAttempts`, `SessionExpired`, `LicensedToAnotherAccount`, `NotAMarketDownload`, and `UnexpectedAnswer` for any other status. Never show the server's text.
+    - An action the user started shows the error with `dialogs.error_dialog(str(e), title, details=e.details)`.
   - **Platform works without internet; every request is best effort.** Hospitals and labs often have no internet access. A request Platform makes on its own (update checks) must never stop or delay anything: it runs in the background (`gui/background.py`), stays silent on `Offline` and `TimedOut`, and logs one warning on any other `WebError`. Only actions that need the server by nature (installing from the market, updates) report the error.
 - **Configs only through `config_store`.** Every config file is a JSON object with `config_version`.
   - `load()` backs an unusable file up to `.bak` and resets it to defaults.

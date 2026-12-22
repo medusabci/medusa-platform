@@ -99,7 +99,7 @@ The boundary between phases 0 and 1 is app compatibility:
 | P13 | Rebuild real-time plots on kernel plot engines | High | High | Pending |
 | P14 | Public app SDK (`medusa_platform.sdk`) and templates | High | Medium | Pending |
 | P15 | One locked environment per major, updated in place by the installer | High | Medium | Pending |
-| P16 | Harden the medusabci.com client (TLS, timeouts) and its error messages | High | Medium | In progress |
+| P16 | Harden the medusabci.com client (TLS, timeouts) and its error messages | High | Medium | Done |
 | P17 | Studies as BIDS datasets, created by a study wizard | High | High | Pending |
 
 ---
@@ -972,7 +972,8 @@ Every answer and its message:
 | 401 `Account not confirmed…` | sign in | the server's text | "Your account isn't confirmed yet. We've sent you a new confirmation email: open its link, then sign in." |
 | 429 (10 per minute) | sign in | raw HTML in an error dialog | "Too many sign-in attempts. Wait a minute and try again." |
 | 400 | install | the 400 text, only in the log | "This file was downloaded by another MEDUSA account. Market downloads are personal: download the app again signed in as `<alias>`, and install that file." |
-| 401 | install | "Access denied. You do not have permission to install this app…" | "Your sign-in has expired (a password change or a year after signing in ends it). Sign in again to install apps." |
+| 401, session signed in online | install | "Access denied. You do not have permission to install this app…" | "Your sign-in has expired (a password change or a year after signing in ends it). Sign in again to install apps." |
+| 401, session signed in offline (no cookie) | install | the same | "You signed in without internet, so this computer has no medusabci.com session yet. Sign in again to install apps." |
 | 404 | install | "This download is not licensed by MEDUSA…" | "This file isn't a MEDUSA market download, or its app has been removed from the market." |
 | App id not in the market | app versions at start | an error in the log | one warning: "`<app>` is no longer in the market. It keeps working, without updates." |
 | Update check fails | Help → Check for updates | "There are no available updates", then opens the website | "Couldn't check for updates: `<reason>`" |
@@ -1031,12 +1032,17 @@ In implementation order; one commit per step.
 - [x] Smoke test, online and with the network off: two accounts signed in online, then switching between them offline; a wrong password and an unknown account offline; a start offline; update badges after a start online (2026-12-22).
 
 *Step 3 — every server answer gives a clear message*
-- [ ] `api_client.py`: each answer in the table above becomes its error, by endpoint and status code.
-- [ ] `dialogs`: one dialog for these errors, with a title, the message and "Show details".
-- [ ] Sign-in (`login.py`), install (`app_manager.install_app_bundle`), Help → Check for updates and the checks at start show the errors as above.
-- [ ] An expired session offers "Sign in again" for the same account; the user then installs again.
-- [ ] Tests against a mocked server (a fake transport on the session, no new dependency): each row of the table gives its error.
-- [ ] Try the real cases once against medusabci.com: wrong password, a download from another account, an expired session (change the password on the web), and offline.
+- [x] **One error family.** Every failed request raises an `api_client.WebError` subclass, with a message for the user and details for the log (method, URL, status, server reference). Besides the transport failures and 5xx of step 1: `WrongPassword`, `AccountNotConfirmed`, `TooManyAttempts`, `SessionExpired`, `LicensedToAnotherAccount`, `NotAMarketDownload` and `UnexpectedAnswer` (any other status). `exceptions.AuthenticationError` and `NotFoundError` are deleted.
+- [x] `user_session.py`: each endpoint maps its status codes to these errors, as in the table above. The GitHub releases request (`utils`) raises `UnexpectedAnswer` instead of a bare `ConnectionError`.
+- [x] A 401 at install has two messages, because Platform knows which case it is: a session signed in offline has no cookie, any other has expired.
+- [x] `dialogs.error_dialog` takes the details, shown under Qt's own "Show Details…" button, and an optional action button.
+- [x] Install (`app_manager.install_app_bundle`, `apps_panel`): the error reaches the window, which shows the error dialog; the progress window says that the installation failed. No traceback noise in the log. Errors in the `.app` file itself (not a market file, damaged, another major, already installed) stay in P2's install rewrite.
+- [x] An install 401 offers **Sign in again**: the sign-in dialog for the same account, its email filled in and fixed. The user then installs the file again.
+- [x] Help → Check for updates asks GitHub again, in the background, and says "Couldn't check for updates: <reason>" when it can't.
+- [x] Checks at start: an app no longer in the market is one warning, not an error.
+- [x] Tests against a mocked server (the fake transport of `test_api_client.py`, no new dependency): each row of the table gives its error, and no message contains the server's HTML.
+- [x] Checked offscreen: the error dialog shows "Show Details…" and the action button, and the sign-in dialog for the same account has its email fixed.
+- [x] Tried the real cases against medusabci.com: wrong password, a download from another account, an expired session (password changed on the web), and offline (2026-12-22).
 
 *Done earlier*
 - [x] The session is saved as JSON, with only the user info and the cookie (P1 step 3).

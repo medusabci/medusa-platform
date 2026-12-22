@@ -186,10 +186,12 @@ class AppManager:
                 # Save apps dict
                 self.apps_dict[info['id']] = info
                 self.update_apps_file()
-        except Exception as e:
-            progress_dialog.update_log('ERROR: %s' % str(e), style='error')
+        except Exception:
+            # The window shows the error (apps_panel.on_app_installed)
+            progress_dialog.update_action('Installation failed')
+            progress_dialog.update_value(100)
             progress_dialog.finish()
-            self.handle_exception(e)
+            raise
 
     def install_app_template(self, app_id, app_name, app_extension,
                              app_template_path):
@@ -363,9 +365,9 @@ class AppManager:
                 # happen if the app is deleted from the market.
                 self.apps_dict[app_id]['update'] = False
                 self.apps_dict[app_id]['update-version'] = None
-                ex = Exception('App %s is not available in the market' %
-                               app_info['name'])
-                self.medusa_interface.error(ex)
+                self.medusa_interface.log(
+                    f"{app_info['name']} is no longer in the market. It keeps "
+                    f"working, without updates.", style='warning')
                 continue
             # Check if an update is available
             curr_version = app_info['version']

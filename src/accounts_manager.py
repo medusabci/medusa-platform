@@ -28,7 +28,6 @@ import shutil
 import api_client
 import config_store
 import constants
-import exceptions
 import paths
 from user_session import UserSession
 
@@ -105,11 +104,10 @@ class AccountsManager:
 
         Raises
         ------
-        exceptions.AuthenticationError
-            Wrong email or password, or an account not confirmed yet.
         api_client.WebError
-            No answer from the server, for an account never signed in on
-            this computer.
+            The server's refusal (wrong password, account not confirmed, too
+            many attempts), a wrong password offline, or no answer for an
+            account never signed in on this computer.
         """
         user_session = UserSession()
         try:
@@ -158,7 +156,7 @@ class AccountsManager:
                 # Used here before checks were saved: as if never signed in
                 break
             if not password_matches(password, check):
-                raise exceptions.AuthenticationError(OFFLINE_WRONG_PASSWORD)
+                raise api_client.WrongPassword(OFFLINE_WRONG_PASSWORD)
             return {key: account[key] for key in ACCOUNT_FIELDS}
         raise type(no_answer)(f'{no_answer} {FIRST_SIGN_IN}',
                               no_answer.details) from no_answer

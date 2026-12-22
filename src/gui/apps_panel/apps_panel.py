@@ -18,9 +18,12 @@ from PySide6.QtWidgets import *
 from PySide6.QtCore import *
 from PySide6.QtGui import *
 # MEDUSA MODULES
+import api_client
 import resources
+from gui import background
 from gui import gui_utils as gu
 from gui.qt_widgets import dialogs
+from gui.user_profile import login
 import constants, exceptions
 import paths
 from gui.qt_widgets.dialogs import ThreadProgressDialog
@@ -490,10 +493,40 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
                 theme_colors=self.theme_colors)
             self.progress_dialog.done.connect(self.installation_finished)
             self.progress_dialog.show()
-            # Install
-            th = threading.Thread(target=self.apps_manager.install_app_bundle,
-                                  args=(app_file, self.progress_dialog))
-            th.start()
+            # Install, in the background
+            progress_dialog = self.progress_dialog
+            background.run(
+                lambda: self.apps_manager.install_app_bundle(
+                    app_file, progress_dialog),
+                self.on_app_installed, parent=self)
+
+    @exceptions.error_handler(scope='general')
+    def on_app_installed(self, result, error):
+        if error is None:
+            return
+        if not isinstance(error, api_client.WebError):
+            # A bug, or a problem with the file itself (P2)
+            raise error
+        expired = isinstance(error, api_client.SessionExpired)
+        sign_in_again = dialogs.error_dialog(
+            str(error), "Couldn't install the app",
+            theme_colors=self.theme_colors, details=error.details,
+            action='Sign in again' if expired else None)
+        if sign_in_again is True:
+            self.sign_in_again()
+
+    def sign_in_again(self):
+        """Signs in again to the same account, to get a new medusabci.com
+        session. The user then installs the file again."""
+        accounts_manager = self.apps_manager.accounts_manager
+        login_dialog = login.LoginDialog(
+            accounts_manager, theme_colors=self.theme_colors,
+            email=accounts_manager.current_session.user_info['email'])
+        login_dialog.error_signal.connect(self.handle_exception)
+        login_dialog.exec()
+        if login_dialog.success and not accounts_manager.signed_in_offline:
+            self.medusa_interface.log(
+                'Signed in again. You can install the app now.')
 
     @exceptions.error_handler(scope='general')
     def about_app(self, app_key):

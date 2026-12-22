@@ -153,10 +153,9 @@ def get_medusa_repo_releases_info(depth, repo='medusa-platform',
     uri = "https://api.github.com/repos/medusabci/%s/releases" % repo
     # Token
     response = api_client.get(uri)
-    if response.status_code == 200:
-        github_releases_info = response.json()
-    else:
-        raise ConnectionError()
+    if response.status_code != 200:
+        raise api_client.unexpected(response)
+    github_releases_info = response.json()
     # Extract params
     releases_info = dict()
     for i in range(len(github_releases_info)):

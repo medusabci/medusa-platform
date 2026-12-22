@@ -1,7 +1,6 @@
 import json
 
 import api_client
-import exceptions
 
 # Message returned by medusabci.com /api/login/ when the password is correct
 # but the account email has not been confirmed yet
@@ -39,63 +38,76 @@ class UserSession:
         return user_session
 
     def login(self, email, password):
-        """Login request to MEDUSA
+        """Signs in to medusabci.com, which sets the session cookie.
 
-        Parameters
-        ----------
-        email: str
-            User email
-        password: str
-            User password
+        Raises api_client.WebError: WrongPassword, AccountNotConfirmed,
+        TooManyAttempts, or no usable answer.
         """
         data = json.dumps({'email': email, 'password': password})
         resp = self.session.post('/login/', json=data)
-        # Response handling
         if resp.status_code == 200:
             self.user_info = json.loads(resp.content)
         elif resp.status_code == 401:
-            # Forward the server message only for unconfirmed accounts, so
-            # the user knows they have to confirm their email. Any other 401
-            # keeps the generic message
-            try:
-                msg = json.loads(resp.content).get('msg')
-            except (ValueError, AttributeError):
-                msg = None
-            if msg == ACCOUNT_NOT_CONFIRMED_MSG:
-                raise exceptions.AuthenticationError(msg)
-            raise exceptions.AuthenticationError()
+            # The server re-sends the confirmation email in this case
+            if _json_field(resp, 'msg') == ACCOUNT_NOT_CONFIRMED_MSG:
+                raise api_client.AccountNotConfirmed(
+                    "Your account isn't confirmed yet. We've sent you a new "
+                    "confirmation email: open its link, then sign in.",
+                    api_client.details(resp))
+            raise api_client.WrongPassword('Incorrect email or password',
+                                           api_client.details(resp))
+        elif resp.status_code == 429:
+            raise api_client.TooManyAttempts(
+                'Too many sign-in attempts. Wait a minute and try again.',
+                api_client.details(resp))
         else:
-            raise Exception("\n\n" + resp.text)
+            raise api_client.unexpected(resp)
 
     def get_license_key(self, license_id):
+        """Key of a market download (the bundle's token), which the server
+        gives only to the account the download was licensed to."""
         data = json.dumps({'license-id': license_id})
         resp = self.session.get('/get-license-key/', json=data)
-        # Response handling
+        # The server checks the session before the licence's owner
         if resp.status_code == 200:
             return json.loads(resp.content)['license_key']
-        elif resp.status_code in {400}:
-            raise exceptions.AuthenticationError(
-                "Access denied. You do not have permission to install this "
-                "app because the license was issued for another user. Please "
-                "download it from the official website using your account.")
-        elif resp.status_code in {401}:
-            raise exceptions.AuthenticationError(
-                "Access denied. You do not have permission to install this "
-                "app. Please download it from the official website using your "
-                "account.")
+        elif resp.status_code == 400:
+            raise api_client.LicensedToAnotherAccount(
+                f"This file was downloaded by another MEDUSA account. Market "
+                f"downloads are personal: download the app again signed in "
+                f"as {self.user_info['alias']}, and install that file.",
+                api_client.details(resp))
+        elif resp.status_code == 401:
+            if not self.session.cookies:
+                # Signed in without internet (accounts_manager)
+                message = (
+                    "You signed in without internet, so this computer has no "
+                    "medusabci.com session yet. Sign in again to install "
+                    "apps.")
+            else:
+                message = (
+                    "Your sign-in has expired (a password change or a year "
+                    "after signing in ends it). Sign in again to install "
+                    "apps.")
+            raise api_client.SessionExpired(message, api_client.details(resp))
         elif resp.status_code == 404:
-            raise exceptions.NotFoundError(
-                "This download is not licensed by MEDUSA. Please obtain "
-                "the app from the official website.")
+            raise api_client.NotAMarketDownload(
+                "This file isn't a MEDUSA market download, or its app has "
+                "been removed from the market.", api_client.details(resp))
         else:
-            raise Exception(f"Unexpected error from server "
-                            f"({resp.status_code}): {resp.text}")
+            raise api_client.unexpected(resp)
 
     def get_medusa_latest_version_of_apps(self, app_ids, target):
         data = json.dumps({'app_ids': app_ids, 'target': target})
         resp = self.session.post('/get-medusa-apps-versions/', json=data)
-        # Response handling
         if resp.status_code == 200:
             return json.loads(resp.content)['versions']
-        else:
-            raise Exception("\n\n" + resp.text)
+        raise api_client.unexpected(resp)
+
+
+def _json_field(response, field):
+    """A field of a JSON answer, or None (some answers are HTML pages)."""
+    try:
+        return json.loads(response.content).get(field)
+    except (ValueError, AttributeError):
+        return None

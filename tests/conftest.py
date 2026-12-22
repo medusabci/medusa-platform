@@ -64,7 +64,7 @@ class FakeMedusabci:
 
 @pytest.fixture
 def medusabci(monkeypatch):
-    import exceptions
+    import api_client
     from user_session import UserSession
 
     server = FakeMedusabci()
@@ -75,7 +75,7 @@ def medusabci(monkeypatch):
             return real_login(self, email, password)
         account = server.accounts.get(email)
         if account is None or account['password'] != password:
-            raise exceptions.AuthenticationError()
+            raise api_client.WrongPassword('Incorrect email or password')
         self.user_info = dict(account['user_info'])
         self.session.cookies.set('session', 'signed-token',
                                  domain='www.medusabci.com', path='/')

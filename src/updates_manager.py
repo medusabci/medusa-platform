@@ -32,8 +32,7 @@ class UpdatesManager:
     @staticmethod
     def fetch_platform_versions():
         """Platform's releases on GitHub. main_window runs it in the
-        background. Raises api_client.WebError, or ConnectionError if GitHub
-        refuses."""
+        background. Raises api_client.WebError."""
         return utils.get_medusa_repo_releases_info(
             depth=0, repo='medusa-platform', exclude_prereleases=False)
 

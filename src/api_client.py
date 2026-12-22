@@ -22,7 +22,9 @@ TIMEOUT = (5, 20)
 
 
 class WebError(Exception):
-    """A request that got no usable answer."""
+    """A request that didn't succeed: no usable answer, or an answer that
+    refuses it. str() is the message for the user, what happened and what to
+    do; details are for the log (method, URL, status, server reference)."""
 
     def __init__(self, message, details=''):
         super().__init__(message)
@@ -45,6 +47,50 @@ class InsecureConnection(WebError):
 
 class ServerUnavailable(WebError):
     """The server answered with an error of its own (5xx)."""
+
+
+# Answers that refuse the request (user_session maps them per endpoint)
+
+class WrongPassword(WebError):
+    """Wrong email or password, checked by the server or, offline, against
+    the password check saved on this computer."""
+
+
+class AccountNotConfirmed(WebError):
+    """The password is right, but the account's email isn't confirmed."""
+
+
+class TooManyAttempts(WebError):
+    """Too many requests in a short time (429)."""
+
+
+class SessionExpired(WebError):
+    """The request needs a valid medusabci.com session, and this one has
+    none: it expired, or it was signed in without internet."""
+
+
+class LicensedToAnotherAccount(WebError):
+    """A market download licensed to another account."""
+
+
+class NotAMarketDownload(WebError):
+    """A licence the market doesn't know, or an app removed from it."""
+
+
+class UnexpectedAnswer(WebError):
+    """A status code the client doesn't expect from that request."""
+
+
+def details(response):
+    """Details of an answer, for the log."""
+    request = response.request
+    return f'{request.method} {response.url}: HTTP {response.status_code}'
+
+
+def unexpected(response):
+    return UnexpectedAnswer(
+        f'{_site(response.url)} gave an unexpected answer '
+        f'(HTTP {response.status_code}).', details(response))
 
 
 def _site(url):

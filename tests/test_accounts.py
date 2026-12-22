@@ -5,7 +5,6 @@ import pytest
 import api_client
 import config_store
 import constants
-import exceptions
 import paths
 from accounts_manager import AccountsManager
 
@@ -98,8 +97,7 @@ def test_an_account_used_here_signs_in_without_internet(alice):
 def test_offline_sign_in_refuses_wrong_passwords_and_unknown_accounts(alice):
     accounts = signed_in_once()
     alice.online = False
-    with pytest.raises(exceptions.AuthenticationError,
-                       match='Without internet'):
+    with pytest.raises(api_client.WrongPassword, match='Without internet'):
         accounts.sign_in(EMAIL, 'wrong password')
     with pytest.raises(api_client.Offline, match='first sign-in'):
         accounts.sign_in('bob@example.org', PASSWORD)
@@ -117,6 +115,6 @@ def test_a_wrong_password_from_the_server_is_final(alice):
     accounts = signed_in_once()
     # Changed on the web: the server's answer wins over the saved check
     alice.accounts[EMAIL]['password'] = 'a new password'
-    with pytest.raises(exceptions.AuthenticationError):
+    with pytest.raises(api_client.WrongPassword):
         accounts.sign_in(EMAIL, PASSWORD)
     assert not accounts.signed_in

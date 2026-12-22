@@ -21,7 +21,7 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
 
     error_signal = QtCore.Signal(Exception)
 
-    def __init__(self, accounts_manager, theme_colors=None):
+    def __init__(self, accounts_manager, theme_colors=None, email=None):
         """ Class constructor
 
         Parameters
@@ -30,6 +30,9 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
             Signs in, online or without internet
         theme_colors: dict
             Dict with the theme colors
+        email: str
+            To sign in again to the account already signed in: its email,
+            which can't be changed
         """
         super().__init__()
         self.setupUi(self)
@@ -43,12 +46,17 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
         medusa_task_icon = QtGui.QIcon(
             paths.resource('gui/images/medusa_task_icon.png'))
         self.setWindowIcon(medusa_task_icon)
-        self.setWindowTitle('Log in to MEDUSA©')
+        self.setWindowTitle('Log in to MEDUSA©' if email is None else
+                            'Sign in again')
 
         # Form entries
         self.lineEdit_email.setProperty("class", "login-entry")
         self.lineEdit_password.setProperty("class", "login-entry")
         self.lineEdit_password.setEchoMode(QtWidgets.QLineEdit.Password)
+        if email is not None:
+            self.lineEdit_email.setText(email)
+            self.lineEdit_email.setReadOnly(True)
+            self.lineEdit_password.setFocus()
 
         # Buttons
         self.pushButton_login.clicked.connect(self.on_button_login_clicked)
@@ -119,11 +127,6 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
         if error is None:
             self.success = True
             self.close()
-        elif isinstance(error, exceptions.AuthenticationError):
-            # Set only for unconfirmed accounts and offline sign-ins (str(e)
-            # would be 'None' when no message is given)
-            msg = error.args[0] if error.args and error.args[0] else None
-            self.label_error_msg.setText(msg or 'Incorrect email or password')
         elif isinstance(error, api_client.WebError):
             self.label_error_msg.setText(str(error))
         else:

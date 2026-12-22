@@ -373,22 +373,6 @@ class IncorrectSettingsConfig(Exception):
         super().__init__(msg)
 
 
-class AuthenticationError(Exception):
-
-    """Raise an authentication error when interacting with the online API"""
-
-    def __init__(self, msg=None):
-        super().__init__(msg)
-
-
-class NotFoundError(Exception):
-
-    """Raise this error when API returns 404 NotFoun HTTP error"""
-
-    def __init__(self, msg=None):
-        super().__init__(msg)
-
-
 class RealTimeComputationOverload(Exception):
 
     """Raise this exception when a program cannot get or process real time data
