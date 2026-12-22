@@ -103,7 +103,7 @@ Entries are ordered to avoid rework, not to keep today's apps running (principle
 | P15 | One locked environment per major, updated in place by the installer | High | Medium | Pending |
 | P16 | Harden the medusabci.com client (TLS, timeouts) and its error messages | High | Medium | Done |
 | P17 | Studies as BIDS datasets, created by a study wizard | High | High | Pending |
-| P18 | Errors and logging: one model, one log file, no silent failures | High | High | In progress |
+| P18 | Errors and logging: one model, one log file, no silent failures | High | High | Done |
 
 ---
 
@@ -867,6 +867,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 - [ ] Test the `TCPServer` ↔ `TCPClient` round trip in one process, since the protocol is now SDK API that existing `unity/` builds rely on (P6).
 - [ ] Write an SDK reference and a porting guide (1.x app → vNext: the P12 import table plus this entry) in `medusa-docs`.
 - [ ] Open a mirror entry in each app repo: port to SDK + kernel 2.0, and collapse the `_dev` folders into branches (P2).
+- [ ] The create-app wizard: the "Empty project" template has never had code, only `icon.png` (since `dbac31f`), so an app created from it can't start ("No module named 'accounts.<alias>.apps.<app>.main'", found in P18's smoke test). Give it a minimal runnable app on the SDK, or remove the option. Also select a template by default: with none selected, OK fails.
 
 **Dependencies**
 
@@ -1299,7 +1300,7 @@ One gap stays open until step 3's boundary for the app's process: an exception t
 - [x] The apps panel watches the app's process: one that ends without reporting gives "The app stopped unexpectedly", with its exit code, and the panel resets.
 - [x] Tests (key functions): an expected and an unexpected error give their text; a report from a thread and from a child process reaches the GUI thread; a worker thread's error gets a log panel line and a GUI thread's a dialog; the same error again updates its line, and a hint the user causes again is shown again; the log file records the 1st, 10th, 100th… time; during a run only the experimenter's errors and the app stopping open a dialog, and its problems are summarised when it ends; a dead app process is noticed; a panel's error is shown once, every time.
 - [x] Checked with the real dialogs: an exception in a button's slot gives "Unexpected error" with the traceback under "Show Details…" and "Open log folder"; an expected error that stops the plots gives a warning that names them.
-- [ ] Smoke test.
+- [x] Smoke test (2026-12-22).
 
 The `ValueError`s left in the code are checks of the code itself (an unknown state, a wrong parameter type), which are unexpected errors.
 
@@ -1312,7 +1313,7 @@ The `ValueError`s left in the code are checks of the code itself (an unknown sta
 - [x] Lint: no bare `except`, no swallowed exception, and no `except Exception` except at the catch points, marked `# noqa: BLE001` (ruff `E722`, `S110`, `BLE001`). A handler that logs the traceback or re-raises is allowed: the recoveries that replace a damaged file with defaults do.
 - [x] `AGENTS.md` §5: the three channels, the two kinds of error, the catch points, the contract for apps, and how to log. §10: `processEvents()` called from Python hands a slot's exception back to the caller (PySide 6.8+), so Platform doesn't call it.
 - [x] Test (key function): an exception that leaves an app's code stops the app, reaches the main window as "The app has stopped", and calls `stop_on_error()`.
-- [ ] Smoke test: an app that raises, an app killed from Task Manager, a broken panel, a hint, and an error repeated by a timer.
+- [x] Smoke test: an app that raises, an app killed from Task Manager, a broken panel, a hint, and an error repeated by a timer (2026-12-22).
 
 **Dependencies**
 
