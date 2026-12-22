@@ -106,6 +106,7 @@ medusa-platform/
 │                                   of src/ in TODO P2
 │
 ├── tests/                        ← pytest, key functions only (§7)
+├── .github/workflows/tests.yml   ← CI: ruff + pytest on Windows (§7)
 ├── art/                          ← assets (in repo)
 ├── pyproject.toml                ← direct dependencies, Python ==3.13.*; not a package
 │                                   until TODO P10 (tool.uv.package = false)
@@ -283,7 +284,10 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
   - GUI layout, dialog defaults and resource paths are left to the manual smoke test (§11).
   - Policy and planned targets: TODO P6.
 - Run: `uv run pytest tests`. Every test runs with `MEDUSA_HOME` in a temporary folder, so nothing touches your real state or data.
-- **No CI yet** (TODO P6).
+- **Lint:** `uv run ruff check`, with only the rules for code that cannot run (syntax errors, undefined names). Style rules come as TODO P10–P14 rewrite the code. Ruff cannot check names in files with `import *`.
+- **CI:** `.github/workflows/tests.yml`, on Windows, on every push to `developers` and `master` and every pull request.
+  - It runs `uv sync --locked`, which fails if `uv.lock` is out of date with `pyproject.toml`, then ruff, then pytest.
+  - There is no coverage gate.
 
 ---
 
@@ -342,4 +346,4 @@ Before touching code:
    - Verify that LSL streams flow and that something gets recorded in `~\MEDUSA\Platform\<alias>\recordings\`.
    - With the launcher, Task Manager shows one "MEDUSA Platform" entry with the app nested, and no console appears.
 10. **Isolated runs:** set `MEDUSA_HOME` to an empty folder to start with no account and fresh settings, without touching `.runtime\` or your user data.
-11. **Tests:** `uv run pytest tests` (§7).
+11. **Tests and lint:** `uv run pytest tests` and `uv run ruff check` (§7). CI runs both when you push; check its result on GitHub.

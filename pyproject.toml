@@ -32,8 +32,19 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=9.2",
+    "ruff>=0.17",
 ]
 
 [tool.uv]
 # Not an installable package until TODO.md P10. Developers: see README.md
 package = false
+
+[tool.ruff]
+# Apps are separate repositories
+extend-exclude = ["src/accounts"]
+
+[tool.ruff.lint]
+# Only code that cannot run: syntax errors, undefined names, `return` or
+# `break` out of place, invalid comparisons. Style rules are added as P10-P14
+# rewrite the code (TODO.md P6).
+select = ["E9", "F63", "F7", "F82"]

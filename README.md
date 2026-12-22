@@ -31,7 +31,10 @@ cd medusa-platform
 uv sync --inexact       # Python 3.13 and the locked dependencies, in .venv
 uv run src/main.py      # start MEDUSA Platform (from any folder)
 uv run pytest tests     # tests
+uv run ruff check       # lint: code that cannot run (undefined names, syntax errors)
 ```
+
+GitHub runs the lint and the tests on Windows on every push and pull request (`.github/workflows/tests.yml`).
 
 - **`--inexact`** keeps the packages your apps use. A plain `uv sync` removes everything that is not in `uv.lock`, and apps do not declare their dependencies yet.
 - **Your own environment** (venv, conda; Python 3.13): activate it, run `uv pip install -r pyproject.toml`, then `python src/main.py`. The versions then come from the ranges in `pyproject.toml`, not from the lock.

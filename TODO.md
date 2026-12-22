@@ -81,7 +81,7 @@ The boundary between phases 0 and 1 is app compatibility:
 | P3 | Versioned `.zip` package format | — | — | Discarded (merged into P2) |
 | P4 | Unity builds out of app repos | Medium | Medium | Pending (after vNext) |
 | P5 | `pyproject.toml` + `uv.lock` on Python 3.13; drop UTF-16 `requirements.txt`; MEDUSA launcher | High | Medium | Done (signed launcher release: `medusa-platform-exe` X2) |
-| P6 | Tests and CI | High | Medium | Pending |
+| P6 | Tests and CI | High | Medium | In progress |
 | P7 | Versioned account-config schema | — | — | Discarded (merged into P1) |
 | P8 | Isolate Windows dependency behind an `os/` package | — | — | Discarded (merged into P10) |
 | P9 | Rename `cont_rec/continious_recording.py` | — | — | Discarded (superseded by P12) |
@@ -557,36 +557,53 @@ In implementation order. Each step is one commit per repo and leaves Platform ru
 
 **Problem**
 
-Platform has no tests and no CI. A change in app loading, acquisition or recording can break every app at once, and nobody notices until a user reports it.
+- The key tests that P1 added (`paths`, `config_store`, accounts) run only when someone remembers to run them.
+- Nothing checks that Platform still starts. A change that breaks building the main window is noticed only in the manual smoke test.
+- Code that cannot run (a misspelled name, a syntax error) in a rarely used path, such as an error handler, reaches users, because neither the tests nor the smoke test reach it.
 
 **Proposed solution**
 
 Platform is a desktop application, not a public API, so it gets **tests for key functions only**: those whose bugs would be silent, would destroy data, or would break every app at once.
 - Anything that fails visibly the moment Platform starts is left to the manual smoke test (`AGENTS.md` §11). That covers GUI layout, dialog defaults and resource paths.
 - There is no coverage gate.
-- `tests/` mirrors `src/medusa_platform/`. Use pytest, and pytest-qt with `QT_QPA_PLATFORM=offscreen` only where Qt is unavoidable. Every test runs with `MEDUSA_HOME` in a temporary folder.
-- Targets:
-  - `paths` and `ConfigStore` (P1).
-  - Manifest validation, the loader and the package round-trip (P2).
-  - Acquisition → `Recorder`, fed by the simulated LSL streams from P14 (P12).
-  - Plot data layers without Qt (P13).
-  - TCP client ↔ server round-trip in one process.
-  - The generated `qt_template` app running its whole lifecycle headless (P14).
-  - The main window booting offscreen.
-- GitHub Actions: Windows (primary) plus Ubuntu (headless, to catch Windows-only assumptions), Python 3.13, `uv sync --frozen`, ruff, pytest.
+- Use pytest, and Qt offscreen (`QT_QPA_PLATFORM=offscreen`) only where Qt is unavoidable. Every test runs with `MEDUSA_HOME` in a temporary folder. After P10, `tests/` mirrors `src/medusa_platform/`.
+- **CI:** GitHub Actions on every push to `developers` and `master` and on every pull request.
+  - Windows only, the platform MEDUSA supports.
+  - Python from `.python-version`; `uv sync --locked`, which fails if `uv.lock` is out of date with `pyproject.toml`.
+  - ruff, then pytest.
+- **Lint:** ruff with only the rules for code that cannot run (`E9`, `F63`, `F7`, `F82`: syntax errors, undefined names, misplaced `return` / `break`, invalid comparisons).
+  - Today's code has 0 of those findings and 678 under ruff's wider default rules, mostly style (`%` formatting, broad `except`, unused imports).
+  - Style rules are added as P10–P14 rewrite the code, never by fixing style in code about to be replaced.
+  - Ruff cannot check names in files with `import *` (15 of 52 today); P10–P14 remove those imports.
+- This step adds only the skeleton. The other key tests arrive with the entries that create the code they test, in each entry's **Required changes**:
+
+  | Test | Entry |
+  |---|---|
+  | Manifest validation, the loader, the package round trip; app dependencies refuse conflicts | P2 |
+  | LSL acquisition → `Recorder`, fed by simulated LSL streams | P12 |
+  | Plot data layers without Qt | P13 |
+  | A generated `qt_template` app's whole lifecycle, headless; the TCP round trip | P14 |
+  | The medusabci.com client against a mocked server | P16 |
+  | Studies: BIDS validity, run numbering | P17 |
 
 **Required changes**
 
-- [ ] Extend `tests/` and `conftest.py`, which start in P1 step 1: offscreen Qt, `MEDUSA_HOME` pointing at `tmp_path`.
-- [ ] Add a workflow reusing the kernel's base (`../TODO.md` E6).
-- [ ] Add each test group above together with the entry it covers.
-- [ ] Document the key-functions policy and how to run the tests in `AGENTS.md` §7.
+In implementation order; one commit per step.
+
+*Step 1 — CI* (done)
+- [x] `.github/workflows/tests.yml`: one Windows job running `uv sync --locked`, `ruff check` and `pytest tests`. The tests run even when the lint fails, so one run reports both.
+- [x] `pyproject.toml`: `ruff` in the `dev` group (locked in `uv.lock`); `[tool.ruff]` excludes `src/accounts` (apps are separate repos) and selects the rules above.
+- [x] `AGENTS.md` §7 and §11, README: CI and `uv run ruff check`.
+
+*Step 2 — "Platform starts" test*
+- [ ] `tests/test_main_window.py`: builds the main window offscreen for a test account, with network calls stubbed, and fails on any error a panel raises. It replaces the offscreen check run by hand in P1 and P5.
+- [ ] `conftest.py`: Qt offscreen and one `QApplication` for the test session.
 
 **Dependencies**
 
-- P5: CI runs `uv sync --frozen`.
+- P5 (done): CI uses `uv.lock`.
 - P10 later changes how the tests import Platform.
-- `../TODO.md` E6.
+- `../TODO.md` E6 (ecosystem CI). Platform differs from the kernel on purpose: Windows only and no coverage gate.
 
 ---
 
@@ -803,6 +820,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 - [ ] "Open in editor" action and a developer panel (interpreter path, workspace folder, docs links).
 - [ ] Write the stability promise into `AGENTS.md` §6 (public contracts).
 - [ ] Test that a generated `qt_template` app runs its whole lifecycle headless (P6).
+- [ ] Test the `TCPServer` ↔ `TCPClient` round trip in one process, since the protocol is now SDK API that existing `unity/` builds rely on (P6).
 - [ ] Write an SDK reference and a porting guide (1.x app → vNext: the P12 import table plus this entry) in `medusa-docs`.
 - [ ] Open a mirror entry in each app repo: port to SDK + kernel 2.0, and collapse the `_dev` folders into branches (P2).
 
