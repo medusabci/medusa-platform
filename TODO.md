@@ -965,7 +965,8 @@ Every answer and its message:
 | 500 (JSON with `ref`) | every request | raw server text | "medusabci.com had an internal error. Try again later. If it keeps happening, tell us reference `<ref>`." |
 | 502, 503, 504 (maintenance, proxy) | every request | raw HTML | "medusabci.com isn't available right now. Try again later." |
 | Other status | every request | raw server text | "medusabci.com gave an unexpected answer (HTTP `<code>`)." |
-| No internet, account already signed in on this computer | sign in | "Host unreachable" | signs in without internet (step 2); the log says that the market and updates need internet |
+| No internet, account already signed in on this computer | sign in | "Host unreachable" | signs in without internet, with the password last used on this computer (step 2); a market install then asks to sign in again |
+| No internet, wrong password for a known account | sign in | "Host unreachable" | "Incorrect email or password. Without internet, use the password you last signed in with on this computer." |
 | No internet, account never signed in on this computer | sign in | "Host unreachable" | "Can't connect to medusabci.com. The first sign-in on a computer needs internet." |
 | 401 `Incorrect user or password` | sign in | "Incorrect email or password" | unchanged |
 | 401 `Account not confirmed…` | sign in | the server's text | "Your account isn't confirmed yet. We've sent you a new confirmation email: open its link, then sign in." |
@@ -979,6 +980,7 @@ Every answer and its message:
 Server contract the client relies on (medusa-web, reviewed 2026-12-18 and 2026-12-22):
 - **Token:** the Flask session cookie set by `/api/login/` (signed, not encrypted). It is marked as a Platform session, which keeps it valid for 365 days instead of the web's 30. It closes when the account's password changes.
   - There is no logout endpoint, so signing out in Platform only deletes the local copy. A copy taken before sign-out stays valid until the password changes.
+  - It lasts 365 days from the sign-in (Platform never refreshes it), and also ends when the account is deleted or the server's signing key changes. Platform never checks it on the computer, so its age never matters offline.
 - **`/api/login/`:** limited to 10 attempts per minute. A 401 with exactly `Account not confirmed. Check your email.` means the password was right but the account is unconfirmed (the server re-sends the email). Both sides compare this text, so it must not change.
 - **`/get-license-key/`** (installing a market download). The server checks, in this order:
   - 404: the bundle's token is not a licence from this site. That includes an app removed from the market, whose licences are deleted.
@@ -1004,16 +1006,29 @@ In implementation order; one commit per step.
 - [x] Smoke test, online and with the network off: sign-in, wrong password, start, install from the market, Help → Check for updates (2026-12-22).
 
 *Step 2 — Platform works without internet*
-- [ ] **Offline sign-in.** When the server can't be reached, the sign-in dialog checks the email and password against the accounts already signed in on this computer, and signs in without internet.
-  - Each online sign-in saves a password verifier in `account.json`: `hashlib.scrypt` with a random salt, never the password.
-  - The offline session has the account's info but no server cookie. Installing from the market asks to sign in again once there is internet (step 3).
-  - The first sign-in of an account on a computer needs internet.
-  - Offline sign-in never expires: a computer can stay offline indefinitely. A password changed on medusabci.com replaces the saved verifier at the next online sign-in; until then the old password still works offline on that computer.
-  - "Remove account" deletes the verifier with the account's state, so its confirmation says that signing in again on this computer will need internet.
-- [ ] **Requests Platform makes on its own run in the background**: the GitHub releases and app-versions checks at start. The window opens at once, and the results arrive through a Qt signal (update badges in the apps panel, the Platform update dialog). P15 later reduces these checks to once a day.
-- [ ] Tests (key functions):
-  - the main window is built while the requests at start are still waiting on a network that never answers;
-  - offline sign-in accepts the right password for an account known on this computer, and refuses a wrong password or an unknown account.
+- [x] **Sign-in moves to `accounts_manager.sign_in(email, password)`**, with no Qt, so it can be tested. It tries the server first.
+  - It falls back to the offline check only when no usable answer comes back: `Offline`, `TimedOut`, `InsecureConnection` or `ServerUnavailable`.
+  - A server answer is final and never falls back: a wrong password (it was probably changed on the web), an unconfirmed account, too many attempts.
+- [x] **Each online sign-in saves a password check in `account.json`**: `hashlib.scrypt` with a random salt (n=2¹⁵, r=8, p=1, about 0.1 s), compared with `hmac.compare_digest`. Never the password.
+- [x] **Offline sign-in** finds the account by its email (ignoring case) among the accounts on this computer and checks the password. Switching accounts on a shared lab computer always needs the password, online or offline.
+  - The session has the account's info and no server cookie, which only an online sign-in gets. Everything on the computer works. A market install, which needs internet anyway, gets a 401 and asks to sign in again (step 3), as for any expired session.
+  - The first sign-in of an account on a computer needs internet. An `account.json` without a saved check counts as never signed in.
+  - It never expires: a computer can stay offline indefinitely.
+  - A password changed on medusabci.com: the old password keeps working offline on that computer until the next online sign-in, which replaces the check.
+  - The log says "Signed in without internet. Installing apps from the market will ask you to sign in again."
+- [x] **The sign-in dialog** runs the request in the background and shows "Signing in…", so switching accounts doesn't freeze it while a network that never answers runs out the 5 s connection timeout. New messages:
+  - account never signed in on this computer: "Can't connect to medusabci.com. The first sign-in on a computer needs internet.";
+  - wrong password offline: "Incorrect email or password. Without internet, use the password you last signed in with on this computer."
+- [x] **"Remove account"** deletes the check with the account's state. Its confirmation says that signing in again on this computer will need internet.
+- [x] **Requests Platform makes on its own run in the background**: the GitHub releases check (`UpdatesManager.__init__`) and the app-versions check (`AppManager.__init__`).
+  - The window opens at once. The answers arrive through a Qt signal and are applied on the GUI thread: the apps panel refreshes its update badges, and the Platform update prompt appears.
+  - No answer means no badges and no prompt. P15 later reduces these checks to once a day.
+- [x] Tests (key functions):
+  - offline sign-in: the right password signs in; a wrong password, an unknown account and an account without a saved check are refused; `account.json` doesn't contain the password; a wrong-password answer from the server never falls back to the offline check;
+  - the main window is built at once while both requests at start are still waiting on a network that never answers.
+- [x] `AGENTS.md`: offline sign-in (§2, accounts) and requests at start run in the background (§5, HTTP).
+- [x] Checked on a real network that never answers (every host resolving to an address that drops packets): the window builds in 1.1 s, both checks give up silently after the 5 s timeout, and offline sign-in succeeds after it.
+- [x] Smoke test, online and with the network off: two accounts signed in online, then switching between them offline; a wrong password and an unknown account offline; a start offline; update badges after a start online (2026-12-22).
 
 *Step 3 — every server answer gives a clear message*
 - [ ] `api_client.py`: each answer in the table above becomes its error, by endpoint and status code.
@@ -1034,11 +1049,16 @@ In implementation order; one commit per step.
 
 **Open questions**
 
-- Token in the OS keyring, or in `session.json` in the state folder? (Proposed: JSON for vNext. A keyring is per Windows user too, so it adds nothing on a shared lab PC. There, signing out is what protects an account, P1.)
+- Token in the OS keyring, or in `session.json` in the state folder? (Proposed: JSON for vNext. A keyring is per Windows user too, so it adds nothing on a shared lab PC. There, signing out is what protects an account: afterwards only its password opens it, online or offline. P1, step 2.)
 
 **Decided** (2026-12-22)
 
-- Offline sign-in checks the password against the saved verifier, for accounts already signed in on the computer. A new account needs internet for its first sign-in there.
+- Switching accounts always needs the password: lab computers are often shared under one Windows user. Offline sign-in checks it against the saved check, for accounts already signed in on the computer. A new account needs internet for its first sign-in there.
+  - The session after an offline sign-in has no server cookie. A market install, which needs internet anyway, asks to sign in again once.
+  - Rejected: accounts that stay signed in and switch without a password (no protection between accounts on a shared lab computer).
+  - Rejected: keeping the cookie encrypted with the password, to restore it offline. It only saves that one extra sign-in, for more code.
+  - Rejected: keeping the typed password in memory and signing in online in the background once the network returns. It lasts only one run of Platform, needs a retry loop and a sign-out that waits for running apps, and keeps the plain password in memory.
+  - Platform sessions keep their 365 days (medusa-web). Making them last until the password changes would only save one sign-in a year, at a market install.
 - No local accounts without medusabci.com, and no offline installer in vNext (`medusa-installer` I7). Internet is needed to set a computer up; once it is set up, Platform works offline (principle 7).
 
 ---

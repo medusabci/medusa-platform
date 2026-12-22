@@ -17,7 +17,6 @@ from cryptography.fernet import Fernet
 from jinja2 import Template
 
 # INTERNAL MODULES
-import api_client
 import constants
 import exceptions
 import paths
@@ -42,8 +41,9 @@ class AppManager:
         self.apps_dict = None
         # Load apps file
         self.load_apps_file()
-        # Check apps updates
-        self.check_updates()
+        # No update badges until the market answers (main_window asks it in
+        # the background)
+        self.apply_latest_versions(None)
 
     def handle_exception(self, ex):
         # Send exception to gui main
@@ -337,27 +337,21 @@ class AppManager:
             progress_dialog.finish()
             self.handle_exception(e)
 
-    def check_updates(self):
-        # Get app ids
-        app_ids = list()
-        for app_id, app_info in self.apps_dict.items():
-            if app_info['compilation-date'] != 'development':
-                app_ids.append(app_id)
-        # Get target
+    def latest_versions_request(self):
+        """A function that asks the market for the latest version of each
+        installed app, and raises api_client.WebError if it can't. It reads
+        the apps now, so main_window can run it in the background."""
+        app_ids = [app_id for app_id, app_info in self.apps_dict.items()
+                   if app_info['compilation-date'] != 'development']
         target = self.release_info['version']
         target = None if target == 'Dev' else target
-        # Get latest versions. Best effort: Platform works without internet,
-        # which is the normal state in many hospitals
-        try:
-            latest_versions = self.accounts_manager.current_session.\
-                get_medusa_latest_version_of_apps(app_ids, target)
-        except (api_client.Offline, api_client.TimedOut):
-            latest_versions = None
-        except api_client.WebError as e:
-            self.medusa_interface.log(
-                f"Couldn't check for app updates. {e}", style='warning')
-            latest_versions = None
-        # Check for updates
+        session = self.accounts_manager.current_session
+        return lambda: session.get_medusa_latest_version_of_apps(
+            app_ids, target)
+
+    def apply_latest_versions(self, latest_versions):
+        """Marks the apps with an update. latest_versions is the market's
+        answer (latest_versions_request), or None without one."""
         for app_id, app_info in self.apps_dict.items():
             if latest_versions is None or app_id not in latest_versions:
                 self.apps_dict[app_id]['update'] = False

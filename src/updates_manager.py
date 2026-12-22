@@ -21,26 +21,21 @@ class UpdatesManager:
         # Attributes
         self.medusa_interface = medusa_interface
         self.platform_release_info = platform_release_info
-        # Check versions. The kernel is updated only with Platform releases
-        # (uv.lock), never on its own
+        # Platform's releases, set by main_window when fetch_platform_versions
+        # answers. The kernel is updated only with Platform releases (uv.lock)
         self.platform_versions_info = None
-        self.update_available_versions()
 
     def handle_exception(self, ex):
         # Send exception to gui main
         self.medusa_interface.error(ex)
 
-    def update_available_versions(self):
-        # Get versions info
-        try:
-            self.platform_versions_info = \
-                utils.get_medusa_repo_releases_info(
-                    depth=0, repo='medusa-platform',
-                    exclude_prereleases=False)
-        except (ConnectionError, api_client.WebError):
-            # No connection, or GitHub refused (utils raises ConnectionError):
-            # updates are not possible
-            self.platform_versions_info = None
+    @staticmethod
+    def fetch_platform_versions():
+        """Platform's releases on GitHub. main_window runs it in the
+        background. Raises api_client.WebError, or ConnectionError if GitHub
+        refuses."""
+        return utils.get_medusa_repo_releases_info(
+            depth=0, repo='medusa-platform', exclude_prereleases=False)
 
     def show_check_for_updates_dialog(self):
         dialog = self.CheckForUpdatesDialog()

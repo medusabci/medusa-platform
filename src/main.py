@@ -24,21 +24,16 @@ from accounts_manager import AccountsManager
 from gui.main_window import GuiMainClass
 from gui.qt_widgets import dialogs
 from gui.user_profile import login
-from user_session import UserSession
 
 
 def sign_in(accounts_manager):
     """Shows the login dialog. Returns False if it is closed without
     logging in."""
-    user_session = UserSession()
-    login_dialog = login.LoginDialog(user_session=user_session)
+    login_dialog = login.LoginDialog(accounts_manager)
     login_dialog.error_signal.connect(
         lambda ex: dialogs.error_dialog(str(ex), 'Error'))
     login_dialog.exec()
-    if not login_dialog.success:
-        return False
-    accounts_manager.sign_in(user_session)
-    return True
+    return login_dialog.success
 
 
 if __name__ == '__main__':

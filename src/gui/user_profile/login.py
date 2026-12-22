@@ -6,8 +6,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 # Medusa imports
 import api_client
-from gui import gui_utils
-from gui.qt_widgets import dialogs
+from gui import background, gui_utils
 import exceptions
 import constants
 import paths
@@ -22,11 +21,13 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
 
     error_signal = QtCore.Signal(Exception)
 
-    def __init__(self, user_session, theme_colors=None):
+    def __init__(self, accounts_manager, theme_colors=None):
         """ Class constructor
 
         Parameters
         ----------
+        accounts_manager: accounts_manager.AccountsManager
+            Signs in, online or without internet
         theme_colors: dict
             Dict with the theme colors
         """
@@ -69,8 +70,10 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
         # self.radioButton_remember
 
         # Initialization
-        self.user_session = user_session
+        self.accounts_manager = accounts_manager
         self.success = False
+        self.signing_in = False
+        self.login_text = self.pushButton_login.text()
 
         # Show
         self.setModal(True)
@@ -93,37 +96,44 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
 
     @exceptions.error_handler(scope='general')
     def on_button_login_clicked(self):
-        """Query to www.medusabci.com to log in"""
-        # Reset error message
-        self.label_error_msg.setText('')
-        QtWidgets.QApplication.instance().processEvents()
-        # Get data
+        """Signs in, in the background: on a network that never answers, the
+        request waits for its timeout before signing in without internet"""
         email = self.lineEdit_email.text()
         password = self.lineEdit_password.text()
-        try:
-            self.user_session.login(email, password)
+        self.set_signing_in(True)
+        background.run(
+            lambda: self.accounts_manager.sign_in(email, password),
+            self.on_signed_in, parent=self)
+
+    def set_signing_in(self, signing_in):
+        self.signing_in = signing_in
+        self.pushButton_login.setEnabled(not signing_in)
+        self.pushButton_login.setText(
+            'Signing in…' if signing_in else self.login_text)
+        if signing_in:
+            self.label_error_msg.setText('')
+
+    @exceptions.error_handler(scope='general')
+    def on_signed_in(self, offline, error):
+        self.set_signing_in(False)
+        if error is None:
             self.success = True
             self.close()
-        except exceptions.AuthenticationError as e:
-            # The server message is set only for unconfirmed accounts
-            # (str(e) would be 'None' when no message is given)
-            msg = e.args[0] if e.args and e.args[0] else None
+        elif isinstance(error, exceptions.AuthenticationError):
+            # Set only for unconfirmed accounts and offline sign-ins (str(e)
+            # would be 'None' when no message is given)
+            msg = error.args[0] if error.args and error.args[0] else None
             self.label_error_msg.setText(msg or 'Incorrect email or password')
-            self.success = False
-        except api_client.WebError as e:
-            self.label_error_msg.setText(str(e))
-            self.success = False
+        elif isinstance(error, api_client.WebError):
+            self.label_error_msg.setText(str(error))
+        else:
+            raise error
 
     @exceptions.error_handler(scope='general')
     def closeEvent(self, event):
-        if self.user_session is None:
-            resp = dialogs.confirmation_dialog(
-                text='Login is required. If you close this window, MEDUSA©  '
-                     'Platform will exit. Do you want to continue?',
-                title='Login required',
-                theme_colors=self.theme_colors
-            )
-            event.accept() if resp else event.ignore()
+        # Closing during a sign-in would leave it signed in, with no window
+        if self.signing_in:
+            event.ignore()
         else:
             event.accept()
 

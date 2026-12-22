@@ -87,7 +87,8 @@ class UserProfileDialog(QtWidgets.QDialog, ui_main_dialog):
             text="This removes this account's settings and installed apps "
                  "from this computer. Your apps in development, recordings "
                  "and studies are kept. Your medusabci.com account is not "
-                 "affected. Do you want to continue?",
+                 "affected. Signing in again on this computer will need "
+                 "internet. Do you want to continue?",
             title='Remove account from this computer',
             theme_colors=self.theme_colors
         )

@@ -87,6 +87,8 @@ medusa-platform/
 │   │
 │   ├── gui/                      ← presentation layer (PySide6)
 │   │   ├── main_window.py
+│   │   ├── background.py         ← work off the GUI thread: requests at start,
+│   │   │                           sign-in
 │   │   ├── apps_panel/           ← UI to manage apps (install, launch)
 │   │   ├── plots_panel/          ← real-time charts
 │   │   ├── log_panel/
@@ -146,7 +148,8 @@ The launcher, `medusa_platform.exe` in the environment's `Scripts\`, runs Python
 - **Apps are NOT code in Platform's repo.** Each app is an independent Git repo, cloned under `src/accounts/<alias>/apps/<app>/` until TODO P2 moves them. Platform discovers and orchestrates them but does not track them (`src/accounts/` is gitignored).
 - **MEDUSA accounts are logical, not OS-level.** `<alias>` is the medusabci.com account (Platform login), not the OS user. Lab members can share one OS user, each with their own settings, apps and data.
   - Platform signs in before building the main window, and each main window belongs to one account.
-  - Signing out or removing the account closes the window, and `main.py` asks for an account again.
+  - Signing out or removing the account closes the window, and `main.py` asks for an account again. Switching accounts always needs the password.
+  - Signing in tries medusabci.com first. Without an answer, an account already used on this computer signs in with a check of the password it last signed in with online (scrypt, in `account.json`), and gets no server cookie. Its first sign-in on a computer needs internet (TODO P16).
   - Accounts are matched by their server id, so an alias changed on the web renames the account's folders.
 - **GUI decoupled by panels.** Each panel (`apps_panel`, `plots_panel`, …) is independent; `main_window` composes them. Adding a new plot type does not touch apps.
 - **TCP/IP is for local child processes only.** Not a network protocol; async IPC Platform↔Unity. The protocol is duplicated in Python (`src/tcp/`) and C# (in each `unity-src/` of Unity apps).
@@ -255,7 +258,7 @@ The `.zip` format is not versioned or documented (see TODO P3).
 - **HTTP only through `api_client`**, never `requests` or `urllib` directly.
   - Certificate verification can't be turned off, and every request has a timeout. Passing `verify=` or `timeout=None` raises.
   - Failures raise `api_client.WebError` subclasses (`Offline`, `TimedOut`, `InsecureConnection`, `ServerUnavailable`), whose `str()` is a message for the user and whose `details` are for the log.
-  - **Platform works without internet; every request is best effort.** Hospitals and labs often have no internet access. A request Platform makes on its own (update checks) must never stop or delay anything: it stays silent on `Offline` and `TimedOut`, and logs one warning on any other `WebError`. Only actions that need the server by nature (installing from the market, updates) report the error.
+  - **Platform works without internet; every request is best effort.** Hospitals and labs often have no internet access. A request Platform makes on its own (update checks) must never stop or delay anything: it runs in the background (`gui/background.py`), stays silent on `Offline` and `TimedOut`, and logs one warning on any other `WebError`. Only actions that need the server by nature (installing from the market, updates) report the error.
 - **Configs only through `config_store`.** Every config file is a JSON object with `config_version`.
   - `load()` backs an unusable file up to `.bak` and resets it to defaults.
   - `read()` is for files the user picks, and never modifies them.
@@ -287,13 +290,15 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
 ## 7. Tests and CI
 
 - **`tests/` (pytest) covers key functions only**: those whose bugs would be silent, would destroy data, or would break every app at once.
-  - Today that is `paths`, `config_store`, `accounts_manager`, `api_client`, and Platform starting: `test_main_window.py` builds the main window with every panel for a test account, closes it, and fails on any error a panel reports.
+  - Today that is `paths`, `config_store`, `accounts_manager`, `api_client`, and Platform starting: `test_main_window.py` builds the main window with every panel for a test account, closes it, and fails on any error a panel reports. It also builds the window while the requests at start get no answer.
   - GUI layout, dialog defaults and resource paths are left to the manual smoke test (§11).
   - Policy and planned targets: TODO P6.
 - Run: `uv run pytest tests`. `tests/conftest.py` makes every test run:
   - with `MEDUSA_HOME` in a temporary folder, so nothing touches your real state or data;
   - as on a PC with no internet: host names don't resolve, so `requests` and `urllib` raise their usual connection errors, while local sockets still work;
   - with Qt offscreen, sharing one `QApplication` (the `qapp` fixture).
+
+  The `medusabci` fixture stands in for medusabci.com's sign-in, online or offline.
 - A modal dialog would block a test forever. `test_main_window.py` intercepts `QDialog.exec` / `exec_`; Qt's static dialogs (`QMessageBox.question()`, `QFileDialog.getOpenFileName()`…) can't be intercepted, and pytest prints every thread's traceback after 60 s.
 - **Lint:** `uv run ruff check`, with only the rules for code that cannot run (syntax errors, undefined names). Style rules come as TODO P10–P14 rewrite the code. Ruff cannot check names in files with `import *`.
 - **CI:** `.github/workflows/tests.yml`, on Windows, on every push to `developers` and `master` and every pull request.

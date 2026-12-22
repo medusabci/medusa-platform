@@ -1,21 +1,16 @@
-"""Key behaviours of accounts_manager.py (TODO.md P1, step 4)."""
+"""Key behaviours of accounts_manager.py (TODO.md P1 step 4, P16 step 2)."""
 
 import pytest
 
+import api_client
+import config_store
+import constants
+import exceptions
 import paths
 from accounts_manager import AccountsManager
-from user_session import UserSession
 
-
-def logged_in(account_id, alias):
-    """A session as UserSession.login() leaves it, without the network."""
-    user_session = UserSession()
-    user_session.user_info = {'id': account_id, 'alias': alias,
-                              'name': 'Alice', 'email': 'alice@example.org',
-                              'affiliation': 'GIB'}
-    user_session.session.cookies.set('session', 'signed-token',
-                                     domain='www.medusabci.com', path='/')
-    return user_session
+EMAIL = 'alice@example.org'
+PASSWORD = 'correct horse battery'
 
 
 @pytest.fixture
@@ -25,9 +20,24 @@ def legacy_dirs(tmp_path, monkeypatch):
                         lambda account: tmp_path / 'src_accounts' / account)
 
 
-def test_removing_an_account_keeps_user_data_and_apps(legacy_dirs):
+@pytest.fixture
+def alice(medusabci):
+    """medusabci.com with Alice's account (server id 7)."""
+    medusabci.add_account(7, 'alice', EMAIL, PASSWORD)
+    return medusabci
+
+
+def signed_in_once():
+    """Alice, signed in online once on this computer and then signed out."""
     accounts = AccountsManager()
-    accounts.sign_in(logged_in(7, 'alice'))
+    assert accounts.sign_in(EMAIL, PASSWORD) is False
+    accounts.sign_out()
+    return accounts
+
+
+def test_removing_an_account_keeps_user_data_and_apps(legacy_dirs, alice):
+    accounts = AccountsManager()
+    accounts.sign_in(EMAIL, PASSWORD)
     for folder in (paths.data_dir('alice') / 'recordings',
                    paths.legacy_account_dir('alice') / 'apps' / 'my_app'):
         folder.mkdir(parents=True)
@@ -36,25 +46,30 @@ def test_removing_an_account_keeps_user_data_and_apps(legacy_dirs):
     assert not accounts.signed_in
     assert (paths.data_dir('alice') / 'recordings').is_dir()
     assert (paths.legacy_account_dir('alice') / 'apps' / 'my_app').is_dir()
+    # Its password check is gone too: signing in here needs internet again
+    alice.online = False
+    with pytest.raises(api_client.Offline, match='first sign-in'):
+        accounts.sign_in(EMAIL, PASSWORD)
 
 
-def test_an_alias_changed_on_the_web_renames_the_account(legacy_dirs):
+def test_an_alias_changed_on_the_web_renames_the_account(legacy_dirs, alice):
     accounts = AccountsManager()
-    accounts.sign_in(logged_in(7, 'alice'))
+    accounts.sign_in(EMAIL, PASSWORD)
     paths.data_dir('alice').mkdir(parents=True)
     paths.legacy_account_dir('alice').mkdir(parents=True)
     accounts.sign_out()
     # Same server id, new alias
-    accounts.sign_in(logged_in(7, 'alice_lab'))
+    alice.accounts[EMAIL]['user_info']['alias'] = 'alice_lab'
+    accounts.sign_in(EMAIL, PASSWORD)
     for get_dir in (paths.account_dir, paths.data_dir,
                     paths.legacy_account_dir):
         assert get_dir('alice_lab').is_dir()
         assert not get_dir('alice').exists()
 
 
-def test_signing_out_deletes_the_session(legacy_dirs):
+def test_signing_out_deletes_the_session(alice):
     accounts = AccountsManager()
-    accounts.sign_in(logged_in(7, 'alice'))
+    accounts.sign_in(EMAIL, PASSWORD)
     # The session survives a restart, cookie included
     restarted = AccountsManager()
     assert restarted.account == 'alice'
@@ -63,3 +78,45 @@ def test_signing_out_deletes_the_session(legacy_dirs):
     restarted.sign_out()
     assert not paths.session_file().exists()
     assert not AccountsManager().signed_in
+
+
+def test_an_account_used_here_signs_in_without_internet(alice):
+    accounts = signed_in_once()
+    alice.online = False
+    assert accounts.sign_in(' Alice@Example.org', PASSWORD) is True
+    assert accounts.account == 'alice'
+    assert accounts.signed_in_offline
+    # No server cookie: only an online sign-in gets one
+    assert not accounts.current_session.session.cookies
+    # It stays signed in after a restart, like an online sign-in
+    assert AccountsManager().account == 'alice'
+    # The password itself is never saved
+    account_file = paths.account_dir('alice') / constants.ACCOUNT_FILE
+    assert PASSWORD not in account_file.read_text(encoding='utf-8')
+
+
+def test_offline_sign_in_refuses_wrong_passwords_and_unknown_accounts(alice):
+    accounts = signed_in_once()
+    alice.online = False
+    with pytest.raises(exceptions.AuthenticationError,
+                       match='Without internet'):
+        accounts.sign_in(EMAIL, 'wrong password')
+    with pytest.raises(api_client.Offline, match='first sign-in'):
+        accounts.sign_in('bob@example.org', PASSWORD)
+    # An account used here before password checks were saved
+    account_file = paths.account_dir('alice') / constants.ACCOUNT_FILE
+    account = config_store.read(account_file, constants.ACCOUNT_VERSION)
+    del account['password_check']
+    config_store.save(account_file, account, constants.ACCOUNT_VERSION)
+    with pytest.raises(api_client.Offline, match='first sign-in'):
+        accounts.sign_in(EMAIL, PASSWORD)
+    assert not accounts.signed_in
+
+
+def test_a_wrong_password_from_the_server_is_final(alice):
+    accounts = signed_in_once()
+    # Changed on the web: the server's answer wins over the saved check
+    alice.accounts[EMAIL]['password'] = 'a new password'
+    with pytest.raises(exceptions.AuthenticationError):
+        accounts.sign_in(EMAIL, PASSWORD)
+    assert not accounts.signed_in

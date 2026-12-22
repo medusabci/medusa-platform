@@ -46,6 +46,44 @@ def no_internet(monkeypatch):
     monkeypatch.setattr(socket, 'getaddrinfo', getaddrinfo)
 
 
+class FakeMedusabci:
+    """medusabci.com's sign-in. While `online`, it answers from `accounts`
+    as /api/login/ does. Once not, sign-in reaches the network, which tests
+    don't have, and gets api_client.Offline."""
+
+    def __init__(self):
+        self.accounts = {}
+        self.online = True
+
+    def add_account(self, account_id, alias, email, password):
+        self.accounts[email] = {
+            'password': password,
+            'user_info': {'id': account_id, 'alias': alias, 'name': 'Alice',
+                          'email': email, 'affiliation': 'GIB'}}
+
+
+@pytest.fixture
+def medusabci(monkeypatch):
+    import exceptions
+    from user_session import UserSession
+
+    server = FakeMedusabci()
+    real_login = UserSession.login
+
+    def login(self, email, password):
+        if not server.online:
+            return real_login(self, email, password)
+        account = server.accounts.get(email)
+        if account is None or account['password'] != password:
+            raise exceptions.AuthenticationError()
+        self.user_info = dict(account['user_info'])
+        self.session.cookies.set('session', 'signed-token',
+                                 domain='www.medusabci.com', path='/')
+
+    monkeypatch.setattr(UserSession, 'login', login)
+    return server
+
+
 @pytest.fixture(scope='session')
 def qapp():
     """The QApplication, created once: Qt allows one per process."""

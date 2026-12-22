@@ -12,10 +12,12 @@ from PySide6.QtGui import *
 
 # MEDUSA
 import resources, exceptions, app_manager
+import api_client
 import updates_manager
 import paths
 import config_store
 import utils
+from gui import background
 from gui import gui_utils as gu
 from acquisition import lsl_utils
 from gui.plots_panel import plots_panel
@@ -121,8 +123,14 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # Hide splash screen and show window
         splash_screen.hide()
         self.show()
-        # Check for updates
-        self.check_updates()
+        if self.accounts_manager.signed_in_offline:
+            self.medusa_interface.log(
+                'Signed in without internet. Installing apps from the market '
+                'will ask you to sign in again.', style='warning')
+        # Requests Platform makes on its own run in the background, so the
+        # window never waits for the network (TODO P16)
+        background.run(self.updates_manager.fetch_platform_versions,
+                       self.on_platform_versions, parent=self)
 
     @exceptions.error_handler(scope='general')
     def set_status(self, msg):
@@ -242,10 +250,38 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.accounts_manager, self.medusa_interface,
             self.platform_release_info)
         self.set_up_apps_panel()
+        background.run(self.apps_manager.latest_versions_request(),
+                       self.on_app_versions, parent=self)
         # Studies panel
         self.set_up_studies_panel()
         # Plots dashboard
         self.set_up_plots_panel()
+
+    @exceptions.error_handler(scope='general')
+    def on_platform_versions(self, platform_versions_info, error):
+        self.updates_manager.platform_versions_info = platform_versions_info
+        self.check_updates()
+        self.warn_if_check_failed('Platform', error)
+
+    @exceptions.error_handler(scope='general')
+    def on_app_versions(self, latest_versions, error):
+        self.apps_manager.apply_latest_versions(latest_versions)
+        self.apps_panel_widget.update_apps_panel()
+        self.warn_if_check_failed('app', error)
+
+    def warn_if_check_failed(self, what, error):
+        """Best effort: Platform works without internet, which is the normal
+        state in many hospitals. Silent without an answer, one warning if the
+        server refused, and an error for anything else (a bug)."""
+        if error is None or \
+                isinstance(error, (api_client.Offline, api_client.TimedOut)):
+            return
+        if isinstance(error, (api_client.WebError, ConnectionError)):
+            self.medusa_interface.log(
+                f"Couldn't check for {what} updates. {error}".strip(),
+                style='warning')
+            return
+        raise error
 
     def check_updates(self, exclude_prereleases=True):
 
