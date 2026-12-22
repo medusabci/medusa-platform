@@ -21,6 +21,7 @@ Guiding decisions. Each one simplifies the plan, so challenge these first:
      - no "temporary" duplicates.
 
      Old configs are reset, and old apps are ported.
+   - Today's apps are not kept running between entries. Each entry may break them, and they are ported at the end (P14, P2).
    - vNext installs as a new major next to the previous one, which keeps working until the user removes it.
    - User data (recordings, studies, the user's own apps) is never modified.
 2. **Clear ownership.** The kernel owns algorithms, the data model, the recording format, plot engines and reusable widgets. medusa-style owns the whole visual identity: QSS, palette, fonts, icons and brand images. Platform owns orchestration only: LSL acquisition, app lifecycle, sessions and studies, the plots dashboard, and a small QSS addendum for Platform-only widgets. When Platform needs something reusable, it goes upstream instead of being written locally.
@@ -69,14 +70,15 @@ Execution order:
 | Phase | Entries, in order | Outcome |
 |---|---|---|
 | 0 — Foundations, apps still running | P1, P5, P6 (skeleton), P16 | State out of the tree, Platform independent of the CWD, a locked Python 3.13 environment for what runs today (kernel 1.x), tests and CI, a safe web client |
-| 1 — Restructure and ecosystem alignment | P10, P12, P11, P13 | The `medusa_platform` package on kernel 2.0, themed by medusa-style |
+| 1 — Restructure and ecosystem alignment | P10, P11, P12, P13 | The `medusa_platform` package on kernel 2.0, themed by medusa-style |
 | 2 — Contracts | P14, P2, P17 | Public SDK, manifest v1, installed and workspace apps in their final folders, studies as BIDS datasets |
 | 3 — Distribution | P15 (+ installer mirror), app ports | vNext installable; apps re-published on the market |
 | After vNext | P4 | — |
 
-The boundary between phases 0 and 1 is app compatibility:
-- Phase 0 changes nothing that apps import, so every step is smoke-tested with real apps (`AGENTS.md` §11).
-- From P10 on, existing apps stop running until they are ported, because P10 renames the modules they import (`resources`, `constants`, `gui`, `tcp`) and P12 replaces the kernel types they build on. The templates are the test apps from then on.
+Entries are ordered to avoid rework, not to keep today's apps running (principle 1):
+- Phase 0 changed nothing that apps import, so its steps were smoke-tested with real apps.
+- From P10 on, any step may break them: P10 renames the modules they import (`resources`, `constants`, `gui`, `tcp`), and P12 replaces the kernel types they build on. Code that a later entry replaces is deleted, not ported.
+- They are ported once the SDK (P14) and the manifest (P2) exist. Until then, apps created from the templates are the test apps.
 
 ---
 
@@ -396,7 +398,7 @@ Packaging: `package_app()` validates the manifest, then zips the app folder with
 - [ ] "Customize" action: copy an installed app into the workspace under a new `id`, rewriting its `manifest.json`.
 - [ ] The create-app wizard writes new apps into `workspace_apps_dir(account)` (with `git init`).
 - [ ] `apps/packaging.py`: move `package_app()` and `install_app_bundle()` out of `app_manager.py`, validate before packing, apply the exclusion list. Fix the progress value (`5 + file_counter//n_files*85` stays at 5 until the last file).
-- [ ] Install dependencies with `uv pip install --constraint`, pinning every installed package (`uv pip freeze`), when an app is installed or created and from the "Install dependencies" action, with uv's cache in the program folder. The same function backs the command the installer runs after an update (P15), which reinstalls the dependencies of every app of every account on the computer. Delete `check_app_dependencies()`, `install_app_dependencies()` and the `.bat` path.
+- [ ] Install dependencies with `uv pip install --constraint`, pinning every installed package (`uv pip freeze`), when an app is installed or created and from the "Install dependencies" action, with uv's cache in the program folder. The same function backs the command the installer runs after an update (P15), which reinstalls the dependencies of every app of every account on the computer. The old `.bat` install is already gone (P10 step 2).
 - [ ] Offline dependency check at startup (installed metadata, no `uv`, no network): "needs setup" and "incompatible" states in the apps panel, with the reason. Nothing is installed at startup.
 - [ ] Test (key function): installing an app whose dependency conflicts with an installed package fails with an error, and leaves the environment unchanged.
 - [ ] "Install deep-learning support" action (PyTorch CPU or CUDA).
@@ -539,7 +541,7 @@ In implementation order. Each step is one commit per repo and leaves Platform ru
 - [x] Platform side (this repo):
   - `src/main.py`, at module level so it also runs in children: under the launcher, `multiprocessing.popen_spawn_win32.WINENV = False`, so children start through the launcher;
   - "Open in Explorer" (studies panel) uses `QDesktopServices` instead of `explorer` with `shell=True`, which would open a console. This also removes its Linux and macOS branches;
-  - `utils.execute_shell_commands()` uses `CREATE_NO_WINDOW` until P2/P15 delete it.
+  - `utils.execute_shell_commands()` uses `CREATE_NO_WINDOW` until P10 step 2 deletes it.
 - [x] Cleaned the `medusa-platform-exe` repo:
   - removed the 72 files of the old Visual Studio project (solution, C++ source, build outputs, both `medusa.exe`), `medusa.bat` and `medusa.sed`;
   - added a `.gitignore`;
@@ -648,7 +650,7 @@ In implementation order; one commit per step.
 
 - Move everything to `src/medusa_platform/` (layout above) and use absolute imports (`from medusa_platform.x import y`). Each level has a job:
   - `medusa_platform` is the import name apps use (`from medusa_platform.sdk import App`). It replaces today's generic top-level names (`constants`, `utils`, `resources`, `gui`), which only import because the launcher `cd`s into `src/`.
-  - `src/` keeps only that package on `sys.path`. With a flat layout, the editable install would put the whole program folder on `sys.path`, so `env\`, `python\` and `uv-cache\` would become importable (P1, P15). Split `resources.py`: the app base and workers go to `sdk/` (P14), and the IPC queue and dialogs go to internal modules.
+  - `src/` keeps only that package on `sys.path`. With a flat layout, the editable install would put the whole program folder on `sys.path`, so `env\`, `python\` and `uv-cache\` would become importable (P1, P15).
 - Load packaged files (`.ui`, the QSS addendum, templates) with `importlib.resources.files("medusa_platform")`. Keep loading `.ui` files at runtime with `loadUiType`, as today, so there are no generated `.py` files to keep in sync. Fix `AGENTS.md` §5 and §11, which describe a `pyside6-uic` workflow the code does not use.
 - Read the version with `importlib.metadata.version("medusa-platform")`. The `version` file disappears, and the codename becomes a constant in the package.
 - `system.py` becomes the only module allowed to call OS-specific APIs: the AppUserModelID, opening folders (`QDesktopServices`) and launching child executables (Unity) with `subprocess` + `Path`. After P11 and P15 these are the only OS calls left, so the separate `os/` package from old P8 is not needed.
@@ -656,22 +658,34 @@ In implementation order; one commit per step.
 
 **Required changes**
 
-- [ ] `git mv` the modules into `src/medusa_platform/` and rewrite the imports. Add `__main__.py` with `main()`.
-- [ ] Turn P5's non-package project into the package. The MEDUSA launcher switches from `src\main.py` to `-m medusa_platform` (P5 step 3); there is no `[project.gui-scripts]` entry.
-- [ ] `build_backend/guard.py` passes editable builds to hatchling (`build_editable`, `get_requires_for_build_editable`, `prepare_metadata_for_build_editable`), and `[build-system] requires` gains `hatchling`. Wheel and sdist builds stay refused.
-  - Spike first: `uv lock`, `uv sync` and the installer's `uv sync --frozen` must all work through it.
+*Step 1 — The package. Only moves and mechanical edits, so Git keeps each file's history.*
+- [ ] `pyproject.toml`: `[build-system] requires = ["hatchling==1.33.0"]`, pinned so the editable install is reproducible; `[tool.hatch.build.targets.wheel] packages = ["src/medusa_platform"]`; delete `tool.uv.package = false`.
+- [ ] `build_backend/guard.py` passes the three editable hooks (`build_editable`, `get_requires_for_build_editable`, `prepare_metadata_for_build_editable`) to hatchling. Wheel and sdist builds stay refused. `pip install -e .` then works too: a build backend can't tell pip from uv, and only developers type it.
+- [ ] `git mv` every module, the templates, the `.ui` files and the images into `src/medusa_platform/`, and rewrite the imports as absolute ones (`from medusa_platform.x import y`), the templates' included. Add `__main__.py` with `main()`, and delete `src/main.py`.
+- [ ] Re-implement `paths.resource()` with `importlib.resources.files("medusa_platform")`. P1 step 2 already routes every `.ui`, image and CSS path through it.
+- [ ] The MEDUSA launcher runs `-m medusa_platform` (`medusa-platform-exe` X3, its own commit and release).
+- [ ] Tests import `medusa_platform.*`, with no `sys.path` insert in `conftest.py`.
+- [ ] Check: `uv lock`, `uv sync --inexact` and the tests; the installer's way, in a throwaway program folder (`UV_PROJECT_ENVIRONMENT=env uv sync --frozen --no-dev`), with only `<program>\src` added to the import path; `pip install .` and `uv build` still refused; Platform starts from the launcher; an app created from each template runs.
+- [ ] `AGENTS.md` §2, §5, §8, §10 and §11, including the `pyside6-uic` workflow that the code doesn't use; README.
+
+*Step 2 — Delete what vNext replaces; `system.py`; the version*
+- [ ] Delete the in-place updater: `update_platform()`, `utils.restart()` and `utils.execute_shell_commands()`. It extracts GitHub's zip over the install, and P15 replaces it with the installer. Until then, "Update" opens the release page.
+- [ ] Delete the `.bat` dependency install (`check_app_dependencies()`, `install_app_dependencies()`). It targets a `venv\` that vNext doesn't have, and P2 replaces it with uv.
+- [ ] Take the version from package metadata (`importlib.metadata.version("medusa-platform")`) and the codename from a constant. Delete the `version` file read in `get_platform_release_info()`, and replace the `'Dev'` version checks with `paths.is_installed()`.
+- [ ] Add `system.py`: the AppUserModelID, opening folders, launching child executables (Unity), and the `multiprocessing` launcher setting now in `__main__`. No `ctypes` and no `'\\'` path joins anywhere else.
 - [ ] At startup, refuse to run, with an error dialog, unless the code is in `src\` next to `pyproject.toml` (P1).
-- [ ] Re-implement `paths.resource()` with `importlib.resources`. P1 step 2 already routes every `.ui`, image and CSS path through it.
-- [ ] Take the version from package metadata and remove the `version` file read in `get_platform_release_info()`.
-- [ ] Split `resources.py` (app-facing parts → `sdk/`, the rest → internal modules).
-- [ ] Add `system.py`, and remove `ctypes`, `'\\'` path joins and `.bat` helpers everywhere else.
-- [ ] Set up logging and replace the `print()` calls.
 - [ ] Add the rules to `AGENTS.md` §5: OS-specific code only in `system.py`; no CWD-relative paths.
+
+*Step 3 — Logging*
+- [ ] Configure `logging` once in `__main__`: a rotating file in `paths.logs_dir()`, which a user can send, plus the log-panel handler.
+- [ ] Remove every `print()` (116 today) and add ruff's `T20` rule, so none come back.
+
+`resources.py` is split by P14, which turns its app-facing parts into the SDK and moves the rest (the IPC queue, dialogs) into internal modules.
 
 **Dependencies**
 
 - P1, P5. Blocks P2 and P14.
-- P10 renames the modules apps import, so existing apps stop running until they are ported (P14). It opens phase 1.
+- It opens phase 1. Today's apps stop running at step 1, and are ported after P14 and P2 (principle 1).
 
 ---
 
@@ -838,7 +852,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 
 **Required changes**
 
-- [ ] Create `sdk/` with `__all__`. Move and rewrite `AppSkeleton`, `LSLStreamAppWorker` and `MedusaInterface` from `resources.py`.
+- [ ] Create `sdk/` with `__all__`. Move and rewrite `AppSkeleton`, `LSLStreamAppWorker` and `MedusaInterface` from `resources.py`. Move the rest (the IPC queue, dialogs) into internal modules, and delete `resources.py`.
 - [ ] Add the `AppState` / `RunState` enums (the shared `mp.Value` stays an int internally).
 - [ ] Rewrite the three templates and have the create-app wizard generate `manifest.json` and `.vscode/settings.json`.
 - [ ] Before writing the SDK, list every internal Platform import used by the workspace apps, and give each one a home: SDK, kernel widget, or dropped.
@@ -908,7 +922,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 
 **Required changes**
 
-- [ ] Reduce `updates_manager.py` to `updates.py`: check the latest release (background, timeout), show a dialog with the release notes, make sure the local installer is the latest `medusa-installer` release, and launch it with `--update <tag> --path <program_dir()>`. Delete `update_platform()`, `utils.execute_shell_commands()` and `utils.restart()`. The kernel's update path is already gone (P5 step 4).
+- [ ] Reduce `updates_manager.py` to `updates.py`: check the latest release (background, timeout), show a dialog with the release notes, make sure the local installer is the latest `medusa-installer` release, and launch it with `--update <tag> --path <program_dir()>`. The in-place updater is already gone (P10 step 2), and so is the kernel's update path (P5 step 4).
 - [ ] Set the AppUserModelID in `system.py` (P10). It must match the shortcuts' (installer I3) so the taskbar groups MEDUSA's windows under one button.
 - [ ] Release process stays a tag + GitHub release, with nothing to build or upload. Release-notes parameters (`@@VERSION_PARAMETERS`) are kept only where something still reads them (e.g. the "what's new" text); `PYTHON_VERSIONS` is replaced by `.python-version` (P5).
 - [ ] Updates sync `env\` exactly, then run Platform's command that reinstalls the dependencies of every app on the computer (P2), naming any app that no longer fits. In a per-machine install it covers every Windows user's profile (`paths` gains the per-profile locations; the registry lookup goes in `system.py`, P10). Mirror in `medusa-installer/TODO.md` (I4 update mode).
