@@ -351,7 +351,7 @@ class ThreadProgressDialog(MedusaDialog):
 
 class AboutDialog(QDialog, gui_about):
 
-    def __init__(self, release_info, parent=None, alias=''):
+    def __init__(self, parent=None, alias=''):
         super().__init__(parent)
         self.setupUi(self)
         theme_colors = gui_utils.get_theme_colors('dark')
@@ -361,9 +361,10 @@ class AboutDialog(QDialog, gui_about):
         self.setWindowTitle('About MEDUSA©')
 
         # Details
-        self.label_date.setText('Built on ' + release_info['date'])
-        self.label_version.setText(release_info['version'] + ' [' +
-                                   release_info['name'] + ']')
+        self.label_date.setText(
+            '' if paths.is_installed() else 'Developer mode')
+        self.label_version.setText(
+            '%s [%s]' % (constants.VERSION, constants.CODENAME))
         self.label_license.setText('Licensed to ' + alias)
 
         # Textbrowser

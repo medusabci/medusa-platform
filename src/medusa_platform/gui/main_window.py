@@ -1,22 +1,20 @@
 # PYTHON MODULES
 import multiprocessing as mp
-import json, traceback
-import ctypes
+import traceback
 import webbrowser
-import datetime
 import sys
 
 # EXTERNAL MODULES
-from PySide6.QtCore import QByteArray, QUrl
+from PySide6.QtCore import QByteArray
 from PySide6.QtGui import *
 
 # MEDUSA
 from medusa_platform import resources, exceptions, app_manager
+from medusa_platform import constants, system
 from medusa_platform import api_client
 from medusa_platform import updates_manager
 from medusa_platform import paths
 from medusa_platform import config_store
-from medusa_platform import utils
 from medusa_platform.gui import background
 from medusa_platform.gui import gui_utils as gu
 from medusa_platform.acquisition import lsl_utils
@@ -28,7 +26,6 @@ from medusa_platform.gui.log_panel import log_panel
 from medusa_platform.gui.studies_panel import studies_panel
 from medusa_platform.gui.user_profile import user_profile
 from medusa_platform.gui.qt_widgets.dialogs import *
-from medusa_platform.gui.qt_widgets.dialogs import ThreadProgressDialog
 
 # Load the .ui file
 gui_main_user_interface = loadUiType(
@@ -46,15 +43,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def __init__(self, accounts_manager):
         QMainWindow.__init__(self)
 
-        # Load versions info
-        self.platform_release_info = self.get_platform_release_info()
-
-        # Set application name so it can have its own icon
-        medusaid = u'gib.medusa.' + self.platform_release_info['version']
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(medusaid)
-
         # Splash screen
-        splash_screen = SplashScreen(self.platform_release_info)
+        splash_screen = SplashScreen()
         splash_screen.set_state(0, '')
 
         # ========================= PARAMS & TOOLS =========================== #
@@ -73,7 +63,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
         # Load version and instantiate updates manager
         self.updates_manager = updates_manager.UpdatesManager(
-            self.medusa_interface, self.platform_release_info)
+            self.medusa_interface)
 
         # Signed-in account
         self.accounts_manager = accounts_manager
@@ -110,8 +100,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         icon.addPixmap(paths.resource('gui/images/medusa_task_icon.png'))
         self.setWindowIcon(icon)
         self.setWindowTitle('MEDUSA© Platform %s [%s]' %
-                            (self.platform_release_info['version'],
-                             self.platform_release_info['name']))
+                            (constants.VERSION, constants.CODENAME))
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.set_status('Ready')
@@ -247,8 +236,7 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         self.set_up_lsl_config()
         # Apps panel
         self.apps_manager = app_manager.AppManager(
-            self.accounts_manager, self.medusa_interface,
-            self.platform_release_info)
+            self.accounts_manager, self.medusa_interface)
         self.set_up_apps_panel()
         background.run(self.apps_manager.latest_versions_request(),
                        self.on_app_versions, parent=self)
@@ -290,24 +278,10 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
             self.updates_manager.check_for_medusa_platform_updates(
                 exclude_prereleases=exclude_prereleases)
         if platform_update:
-            # Initialize progress dialog
-            self.progress_dialog = ThreadProgressDialog(
-                window_title='Updating MEDUSA\u00A9 Platform...',
-                min_pbar_value=0, max_pbar_value=100,
-                theme_colors=self.theme_colors)
-            self.progress_dialog.done.connect(self.update_finished)
-            self.progress_dialog.show()
-
-            th = threading.Thread(
-                target=self.updates_manager.update_platform,
-                args=(latest_version_info, self.progress_dialog))
-            th.start()
+            # TODO P15: update through the MEDUSA installer
+            webbrowser.open(latest_version_info['html_url'])
         # The kernel is updated only with Platform releases (uv.lock)
         return platform_update, platform_rejected
-
-    @exceptions.error_handler(scope='general')
-    def update_finished(self):
-        utils.restart()
 
     @exceptions.error_handler(scope='general')
     def set_up_medusa_interface_listener(self, interface_queue):
@@ -540,22 +514,6 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         # self.print_log(d_key, style={'color': 'green'})
         pass
 
-    @staticmethod
-    def get_platform_release_info():
-        try:
-            with open(paths.program_dir() / 'version', 'r') as f:
-                release_info = json.load(f)
-        except Exception as e:
-            release_info = {
-                'date': str(datetime.date.today()),
-                'tag_name': 'Dev.0.0',
-                'version': 'Dev',
-                'major_patch': 0,
-                'minor_patch': 0,
-                'name': 'Development',
-            }
-        return release_info
-
     # =============================== MENU BAR =============================== #
     @exceptions.error_handler(scope='general')
     def set_up_menu_bar_main(self):
@@ -610,9 +568,8 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
     def open_data_folder(self, checked=None):
         """Opens the account's data folder (recordings, studies, apps in
         development, exported settings) in the file explorer."""
-        folder = gu.existing_folder(
-            paths.data_dir(self.accounts_manager.account))
-        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+        system.open_folder(gu.existing_folder(
+            paths.data_dir(self.accounts_manager.account)))
 
     @exceptions.error_handler(scope='general')
     def change_study_mode(self, checked=None):
@@ -844,17 +801,14 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
         if all(not item for item in res):
             info_dialog('There are no available updates for MEDUSA\u00A9 '
                         '%s. Check our website to find more recent '
-                        'versions' % self.platform_release_info['version'],
+                        'versions' % constants.VERSION,
                         'No updates', theme_colors=self.theme_colors)
             return webbrowser.open(
                 'https://www.medusabci.com/solutions/medusa-platform/')
 
     @exceptions.error_handler(scope='general')
     def open_help_about(self, checked=None):
-        dialog = AboutDialog(
-            alias=self.accounts_manager.account,
-            release_info=self.platform_release_info
-        )
+        dialog = AboutDialog(alias=self.accounts_manager.account)
         dialog.exec()
 
     # ====================== APPS PANEL FUNCTIONS ======================== #
@@ -1349,10 +1303,9 @@ class GuiMainClass(QMainWindow, gui_main_user_interface):
 
 class SplashScreen:
 
-    def __init__(self, release_info):
+    def __init__(self):
         """ Sets the initial splash screen while it loads things."""
         # Attaching the splash image
-        self.release_info = release_info
         img_path = paths.resource('gui/images/medusa_splash.png')
         splash_image = QPixmap(img_path)
         self.splash_screen = QSplashScreen(splash_image)

@@ -9,6 +9,7 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from medusa_platform import paths, system
 from medusa_platform.accounts_manager import AccountsManager
 from medusa_platform.gui.main_window import GuiMainClass
 from medusa_platform.gui.qt_widgets import dialogs
@@ -26,8 +27,17 @@ def sign_in(accounts_manager):
 
 
 def main():
+    system.set_app_user_model_id()
     application = QApplication(sys.argv)
     application.setStyle("WindowsVista")
+    # paths.py finds every location from the program folder: the folder
+    # holding src/ (P1). A copy of the package anywhere else can't run
+    if not (paths.program_dir() / 'pyproject.toml').is_file():
+        dialogs.error_dialog(
+            "MEDUSA Platform can't find its program folder, so it can't run "
+            "from here. Install it with the MEDUSA installer, or run it from "
+            "a clone of its repository (README.md).", 'MEDUSA Platform')
+        return 1
     accounts_manager = AccountsManager()
     # Every main window belongs to one account. Signing out (or removing the
     # account) closes it, and another account can sign in

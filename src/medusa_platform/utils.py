@@ -1,6 +1,5 @@
 import xml.etree.ElementTree as et
-import subprocess, os, sys, json, datetime
-import importlib.metadata
+import json, datetime
 
 from medusa_platform import api_client
 
@@ -81,41 +80,6 @@ def __str_to_number(number_str):
         except ValueError as e:
             n = number_str
     return n
-
-
-def execute_shell_commands(cmds, progress_dialog=None):
-    # Save temporal bat file
-    bat_file_name = 'temp_bat_venv.bat'
-    with open(bat_file_name, 'w') as f:
-        for cmd in cmds:
-            f.write(cmd + '\n')
-    # Execute bat file, without a console window under the MEDUSA launcher
-    # (the output is read below). TODO P2/P15: this function is deleted
-    with subprocess.Popen('%s' % bat_file_name, shell=True,
-                          stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE,
-                          universal_newlines=True,
-                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW',
-                                                0)) as p:
-        while True:
-            if p.poll() is not None:
-                break
-            # if p.returncode is not None:
-            #     break
-            for line in p.stdout:
-                if line == '\n':
-                    continue
-                print(line)
-                if progress_dialog is not None:
-                    progress_dialog.update_log(line)
-            for line in p.stderr:
-                if line == '\n':
-                    continue
-                print(line, file=sys.stderr)
-                if progress_dialog is not None:
-                    progress_dialog.update_log(line, style='error')
-    # Delete bat file
-    os.remove(bat_file_name)
 
 
 def decode_github_release_info(release_body):
@@ -222,54 +186,3 @@ def get_medusa_repo_releases_info(depth, repo='medusa-platform',
             # All versions are added
             releases_info[depth_2_tag] = release_info
     return releases_info
-
-
-def restart():
-    """Restarts the platform. If you are running the program from from PyCharm,
-    it makes strange things, but from medusa.exe works just fine."""
-    os.execv(sys.executable, ['python'] + sys.argv)
-
-
-def get_python_package_version(package):
-    """
-    Retrieves the installed version of a given Python package.
-
-    Parameters
-    ----------
-    package : str
-        The name of the package whose version is to be retrieved.
-
-    Returns
-    -------
-    str
-        The installed version of the package.
-
-    Raises
-    ------
-    importlib.metadata.PackageNotFoundError
-        If the package is not installed.
-
-    Examples
-    --------
-    >>> get_python_package_version("numpy")
-    '1.24.3'
-
-    >>> get_python_package_version("nonexistent-package")
-    Traceback (most recent call last):
-        ...
-    importlib.metadata.PackageNotFoundError: No package metadata was found for 'nonexistent-package'
-    """
-    return importlib.metadata.version(package)
-
-
-
-
-
-
-
-
-
-
-
-
-

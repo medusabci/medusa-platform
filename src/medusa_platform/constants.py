@@ -2,9 +2,13 @@
 
 Attributes
 ----------
+VERSION: str
+    Version of the running code, from the package metadata (pyproject.toml),
+    e.g. '2027.0.0.dev0'.
 PLATFORM_MAJOR: str
-    Major version of the running code, e.g. 'v2027'. It names the per-major
-    folders (see paths.py).
+    Its major, e.g. 'v2027'. It names the per-major folders (see paths.py).
+CODENAME: str
+    Name of the major, shown with the version.
 LSL_CONFIG_FILE: str
     Name of the LSL config file to use on Medusa start
 PLOTS_CONFIG_FILE: str
@@ -44,10 +48,15 @@ MEDUSA_LSL_TYPES: dict
 
 """
 
+import importlib.metadata
+
 # ================================== VERSION ================================= #
-# Major version of the running code. It names the per-major folders (paths.py).
-# TODO P5: take it from the version in pyproject.toml.
-PLATFORM_MAJOR = 'v2027'
+# The version in pyproject.toml, as installed (Platform's editable install)
+VERSION = importlib.metadata.version('medusa-platform')
+# Calver: the major is the year. It names the per-major folders (paths.py)
+PLATFORM_MAJOR = 'v' + VERSION.split('.')[0]
+# One per major: GAIA (v2023), KRONOS (v2024), RHEA (v2025)
+CODENAME = 'POSEIDON'
 
 # =============================== DEFAULT PATHS ============================== #
 # Config files and the version of their format (see config_store.py). Bump a

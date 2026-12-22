@@ -667,16 +667,17 @@ In implementation order; one commit per step.
 - [x] Process-wide setup (the `multiprocessing` launcher fix, the Windows certificate store) runs in `__init__.py`, not `__main__.py`: `multiprocessing` doesn't re-import a package's `__main__` in its children, so the apps' processes would miss it.
 - [x] Tests import `medusa_platform.*`, with no `sys.path` insert in `conftest.py`.
 - [x] Check: `uv lock`, `uv sync --inexact` and the tests; the installer's way, in a throwaway program folder (`UV_PROJECT_ENVIRONMENT=env uv sync --frozen --no-dev`), with only `<program>\src` added to the import path; `pip install .` and `uv build` still refused; Platform starts from the launcher.
-- [ ] Smoke test: an app created from each template runs.
+- [x] Smoke test: an app created from each template runs (2026-12-22).
 - [x] `AGENTS.md` §2, §5, §8, §10 and §11, including the `pyside6-uic` workflow that the code doesn't use; README.
 
 *Step 2 — Delete what vNext replaces; `system.py`; the version*
-- [ ] Delete the in-place updater: `update_platform()`, `utils.restart()` and `utils.execute_shell_commands()`. It extracts GitHub's zip over the install, and P15 replaces it with the installer. Until then, "Update" opens the release page.
-- [ ] Delete the `.bat` dependency install (`check_app_dependencies()`, `install_app_dependencies()`). It targets a `venv\` that vNext doesn't have, and P2 replaces it with uv.
-- [ ] Take the version from package metadata (`importlib.metadata.version("medusa-platform")`) and the codename from a constant. Delete the `version` file read in `get_platform_release_info()`, and replace the `'Dev'` version checks with `paths.is_installed()`.
-- [ ] Add `system.py`: the AppUserModelID, opening folders, launching child executables (Unity), and the `multiprocessing` launcher setting now in `__main__`. No `ctypes` and no `'\\'` path joins anywhere else.
-- [ ] At startup, refuse to run, with an error dialog, unless the code is in `src\` next to `pyproject.toml` (P1).
-- [ ] Add the rules to `AGENTS.md` §5: OS-specific code only in `system.py`; no CWD-relative paths.
+- [x] Delete the in-place updater: `update_platform()`, `utils.restart()` and `utils.execute_shell_commands()`. It extracts GitHub's zip over the install, and P15 replaces it with the installer. Until then, "Update" opens the release page.
+- [x] Delete the `.bat` dependency install (`check_app_dependencies()`, `install_app_dependencies()`). It targets a `venv\` that vNext doesn't have, and P2 replaces it with uv.
+- [x] Take the version from package metadata (`importlib.metadata.version("medusa-platform")`) and the codename from a constant. Delete the `version` file read in `get_platform_release_info()`, and replace the `'Dev'` version checks with `paths.is_installed()`. The release-info dict that five classes passed around is gone: they read `constants.VERSION`, `PLATFORM_MAJOR` and `CODENAME`.
+- [x] Add `system.py`: the AppUserModelID (`GIB.MEDUSA.Platform.<major>`, one per major, matching the installer's shortcuts, I3), opening folders, and the `multiprocessing` launcher setting, which `__init__.py` calls. No `ctypes` and no `'\\'` path joins anywhere else. Launching child executables stays in the Unity template's code until P14's SDK offers it: nothing in Platform's core launches one.
+- [x] At startup, refuse to run, with an error dialog, unless the code is in `src\` next to `pyproject.toml` (P1).
+- [x] Add the rules to `AGENTS.md` §5: OS-specific code only in `system.py`; no CWD-relative paths.
+- [x] Smoke test: the title and About show the version and codename (POSEIDON), Check for updates in developer mode, opening folders, one taskbar button (2026-12-22).
 
 *Step 3 — Logging*
 - [ ] Configure `logging` once in `__main__`: a rotating file in `paths.logs_dir()`, which a user can send, plus the log-panel handler.
@@ -925,7 +926,7 @@ App settings use kernel `Configurable` / `SettingsTree` directly. Everything els
 **Required changes**
 
 - [ ] Reduce `updates_manager.py` to `updates.py`: check the latest release (background, timeout), show a dialog with the release notes, make sure the local installer is the latest `medusa-installer` release, and launch it with `--update <tag> --path <program_dir()>`. The in-place updater is already gone (P10 step 2), and so is the kernel's update path (P5 step 4).
-- [ ] Set the AppUserModelID in `system.py` (P10). It must match the shortcuts' (installer I3) so the taskbar groups MEDUSA's windows under one button.
+- [x] Set the AppUserModelID in `system.py` (P10 step 2): `GIB.MEDUSA.Platform.<major>`. It must match the shortcuts' (installer I3) so the taskbar groups MEDUSA's windows under one button.
 - [ ] Release process stays a tag + GitHub release, with nothing to build or upload. Release-notes parameters (`@@VERSION_PARAMETERS`) are kept only where something still reads them (e.g. the "what's new" text); `PYTHON_VERSIONS` is replaced by `.python-version` (P5).
 - [ ] Updates sync `env\` exactly, then run Platform's command that reinstalls the dependencies of every app on the computer (P2), naming any app that no longer fits. In a per-machine install it covers every Windows user's profile (`paths` gains the per-profile locations; the registry lookup goes in `system.py`, P10). Mirror in `medusa-installer/TODO.md` (I4 update mode).
 - [x] Mirror in `medusa-installer/TODO.md`: I1–I7 (written; the repo still needs its `AGENTS.md`).

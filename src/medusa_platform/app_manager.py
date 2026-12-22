@@ -2,7 +2,6 @@
 import glob
 import json
 import os
-import re
 import shutil
 import tempfile
 import threading
@@ -10,7 +9,6 @@ import time
 import zipfile
 from datetime import datetime
 from io import BytesIO
-import importlib.metadata
 
 from cryptography.fernet import Fernet
 # EXTERNAL MODULES
@@ -20,16 +18,14 @@ from jinja2 import Template
 from medusa_platform import constants
 from medusa_platform import exceptions
 from medusa_platform import paths
-from medusa_platform import utils
 
 
 class AppManager:
 
-    def __init__(self, accounts_manager, medusa_interface, release_info):
+    def __init__(self, accounts_manager, medusa_interface):
         # Get installed apps
         self.accounts_manager = accounts_manager
         self.medusa_interface = medusa_interface
-        self.release_info = release_info
         # TODO P2: installed and workspace apps, imported as medusa_apps.<id>
         account = self.accounts_manager.account
         legacy_account_dir = paths.legacy_account_dir(account)
@@ -63,66 +59,6 @@ class AppManager:
     def get_date_today(self):
         return datetime.today().strftime('%Y-%m-%d %H:%M:%S')
 
-    def check_app_dependencies(self, app_dir):
-        # Get requirements
-        req_path = os.path.normpath('%s/requirements.txt' % app_dir)
-        # Get installed packages
-        current_pkgs = dict()
-        for dist in importlib.metadata.distributions():
-            current_pkgs[dist.metadata["Name"].lower()] = dist.version
-        # Get app requirements
-        with open(req_path, 'r') as f:
-            app_reqs_txt = f.read()
-        app_reqs_ = app_reqs_txt.replace(' ', '').split('\n')
-        app_reqs = dict()
-        for r in app_reqs_:
-            if r == '':
-                continue
-            req = re.split('<|<=|!=|==|>=|>|~=|===', r)
-            app_reqs[req[0]] = req[1] if len(req) > 1 else None
-        # Check if there are something to install
-        if len(app_reqs) == 0:
-            return 'not-required'
-        # Check requirements
-        confirmation = list()
-        for req_name, req_version in app_reqs.items():
-            if req_name in current_pkgs:
-                curr_ver = current_pkgs[req_name]
-                app_ver = app_reqs[req_name]
-                if curr_ver != app_ver:
-                    msg = """Package %s with version %s is already installed, 
-                    but the required version for this app is %s""" \
-                          % (req_name, curr_ver, app_ver)
-                    self.medusa_interface.log(msg, style='warning')
-                    confirmation.append(False)
-                else:
-                    confirmation.append(True)
-            else:
-                confirmation.append(True)
-        return 'conflict' if not all(confirmation) else 'proceed'
-
-    def install_app_dependencies(self, app_dir):
-        # Get medusa and requirements paths
-        mds_path = '\\'.join(os.path.abspath(__file__).split('\\')[:-2])
-        req_path = os.path.normpath('src/%s/requirements.txt' % app_dir)
-        # Check dependencies
-        check = self.check_app_dependencies(app_dir)
-        if check == 'proceed':
-            # Write bat file with the commands to install python dependencies
-            cmds = list()
-            cmds.append('%s:' % mds_path.split(':')[0])
-            cmds.append('cd "%s"' % mds_path)
-            cmds.append('call "venv\\Scripts\\activate"')
-            cmds.append('pip install -r %s' % req_path)
-            # Execute
-            utils.execute_shell_commands(cmds)
-        elif check == 'conflict':
-            msg = """The dependencies were not installed to avoid conflicts
-             between apps. You'll need to handle them manually if necessary"""
-            self.medusa_interface.log(msg, style='warning')
-        else:
-            pass
-
     def install_app_bundle(self, bundle_path, progress_dialog):
         try:
             # Install app (extract zip)
@@ -153,10 +89,10 @@ class AppManager:
                         if info['id'] in self.apps_dict:
                             raise Exception('App %s is already installed' %
                                             info['name'])
-                        # Check target version of the platform
-                        if self.release_info['version'] != 'Dev' and \
-                            info['target'] != self.release_info['version']:
-                        # if info['target'] != self.release_info['version']:
+                        # Check target version of the platform. Developer
+                        # mode installs any (TODO P2: requires_platform)
+                        if paths.is_installed() and \
+                                info['target'] != constants.PLATFORM_MAJOR:
                             ex = exceptions.IncorrectAppVersionTarget()
                             self.medusa_interface.error(ex=ex, mode='dialog')
                             progress_dialog.update_action(
@@ -171,11 +107,7 @@ class AppManager:
                             'Moving to destination folder...')
                         dest_dir = '%s/%s' % (self.apps_folder, info['id'])
                         shutil.move(temp_dir, dest_dir)
-                        progress_dialog.update_value(95)
-                        # Install dependencies
-                        progress_dialog.update_action(
-                            'Installing dependencies...')
-                        self.install_app_dependencies(dest_dir)
+                        # TODO P2: install the app's dependencies with uv
                         progress_dialog.update_action('Finished!')
                         progress_dialog.update_value(100)
                         progress_dialog.finish()
@@ -345,8 +277,7 @@ class AppManager:
         the apps now, so main_window can run it in the background."""
         app_ids = [app_id for app_id, app_info in self.apps_dict.items()
                    if app_info['compilation-date'] != 'development']
-        target = self.release_info['version']
-        target = None if target == 'Dev' else target
+        target = constants.PLATFORM_MAJOR if paths.is_installed() else None
         session = self.accounts_manager.current_session
         return lambda: session.get_medusa_latest_version_of_apps(
             app_ids, target)

@@ -13,7 +13,7 @@ from PySide6.QtGui import *
 # MEDUSA MODULES
 from medusa_platform.gui import gui_utils as gu
 from medusa_platform.gui.qt_widgets import dialogs
-from medusa_platform import constants, exceptions
+from medusa_platform import constants, exceptions, system
 from medusa_platform import paths
 from medusa_platform import config_store
 
@@ -280,8 +280,7 @@ class StudiesPanelWidget(QWidget, ui_plots_panel_widget):
             self.selected_item_tree)
         element_path = os.path.normpath(element_path)
         if os.path.exists(element_path):
-            # The system's file explorer, on every OS, without a console
-            QDesktopServices.openUrl(QUrl.fromLocalFile(element_path))
+            system.open_folder(element_path)
         else:
             raise ValueError('The folder %s does not exist!' % element_path)
 

@@ -63,6 +63,8 @@ medusa-platform/
 │   │   ├── __main__.py           ← entry point (python -m medusa_platform): signs
 │   │   │                           in, then opens the main window
 │   │   ├── paths.py              ← every runtime location (see "Where things live")
+│   │   ├── system.py             ← the only OS-specific code (AppUserModelID,
+│   │   │                           child processes, opening folders)
 │   │   ├── config_store.py       ← versioned config files (read / load / save)
 │   │   ├── constants.py
 │   │   ├── exceptions.py
@@ -127,7 +129,7 @@ Platform runs in two ways only:
 
 In both, `uv sync` installs Platform in editable mode: nothing is copied, the environment's import path gets `src/`, and the code runs in place. So Platform, apps, their child processes, the tests and IDEs all import `medusa_platform.…` the same way, from any folder.
 
-The launcher, `medusa_platform.exe` in the environment's `Scripts\`, runs `python -P -m medusa_platform` inside its own process, so Task Manager shows "MEDUSA Platform" with the apps' processes nested under it. The package's `__init__.py` makes `multiprocessing` start children through it, in every process that imports Platform (`multiprocessing` doesn't re-import `__main__.py` in children). `-P` keeps the folder it starts from off the import path.
+The launcher, `medusa_platform.exe` in the environment's `Scripts\`, runs `python -P -m medusa_platform` inside its own process, so Task Manager shows "MEDUSA Platform" with the apps' processes nested under it. `system.set_up_process()`, called from the package's `__init__.py`, makes `multiprocessing` start children through it, in every process that imports Platform (`multiprocessing` doesn't re-import `__main__.py` in children). `-P` keeps the folder it starts from off the import path.
 
 ### Where things live
 
@@ -258,7 +260,7 @@ The `.zip` format is not versioned or documented (see TODO P3).
   - Files shipped with the code: `paths.resource('gui/ui_files/x.ui')`.
   - Everything else: the semantic functions (`account_dir()`, `recordings_dir()`, `settings_dir()`…).
   - Use `pathlib`; never concatenate strings with `\` or `/`.
-  - Never assume Windows outside the points where Platform interacts with the OS. They will live in `system.py` (TODO P10 step 2).
+  - Never assume Windows. Only `system.py` calls OS-specific APIs (`ctypes`, the AppUserModelID, `multiprocessing`'s launcher setting, opening folders); add new ones there.
 - **HTTP only through `api_client`**, never `requests` or `urllib` directly.
   - Certificate verification can't be turned off, and every request has a timeout. Passing `verify=` or `timeout=None` raises.
   - Every failed request raises an `api_client.WebError` subclass, whose `str()` is a message for the user (what happened and what to do) and whose `details` are for the log.
@@ -319,7 +321,7 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
 Platform is a package only so that `uv sync` can install it in editable mode (§2). It is **not a pip package**: every other build fails on purpose (`build_backend/guard.py`), so `pip install .`, `pip install medusa-platform` and `uv build` stop with a message pointing to the installer and developer mode. `pip install -e .` works, because a build backend can't tell which tool asks. A release is a tag plus a GitHub release, and the installer downloads that tag's source.
 
 1. **Dependencies:** change `pyproject.toml` (direct imports only), run `uv lock`, and commit both. `uv lock --upgrade` moves to newer versions; nothing changes them otherwise.
-2. **Version:** calver, `vYYYY.M.P`, in `pyproject.toml` (`2027.0.0.dev0` today). TODO P10 step 2 replaces the `version` file and `constants.PLATFORM_MAJOR` with the package metadata, and TODO P15 the release flow.
+2. **Version:** calver, `vYYYY.M.P`, in `pyproject.toml` only (`2027.0.0.dev0` today). Platform reads it from the package metadata: `constants.VERSION`, its year `constants.PLATFORM_MAJOR` (`v2027`, which names the per-major folders), and `constants.CODENAME`, the major's name. TODO P15 changes the release flow.
 3. **Tag and GitHub release.**
 4. **Launcher and installer:** they are released separately, only when they change (`medusa-platform-exe`, `medusa-installer`, signed with the UVa certificate).
 
@@ -332,6 +334,8 @@ Any change in `pyproject.toml`, `uv.lock`, the folder layout or the entry point 
 - **A plain `uv sync` removes the packages only apps use** (mne, pyriemann…), because apps don't declare dependencies yet. Use `uv sync --inexact` until TODO P2; `uv run` never removes packages.
 - **The kernel is pinned to 1.x** (`medusa-kernel>=1.4,<2`) because the code still uses its 1.x API. TODO P12 moves to 2.x.
 - **Apps still live in `src/accounts/<alias>/apps/`** and are imported by module name (`accounts.<alias>.apps.<app>`), also in their child processes. Do not move them until TODO P2's loader exists.
+- **Platform doesn't update itself until TODO P15.** When a newer release of the major exists, "Update" opens its release page. Developer mode never offers updates: update with `git pull`.
+- **Installing an app doesn't install its dependencies until TODO P2**, which does it with uv.
 - **Apps from previous versions don't run in vNext until they are ported** (TODO principle 1, P14, P2). They import Platform's old top-level modules (`resources`, `constants`, `gui`…), which are now `medusa_platform.…`, and some assume the working folder is `src/`. Apps created from the templates are the test apps meanwhile.
 - **`gui_utils.get_icon()` rewrites SVG files in `src/medusa_platform/gui/images/icons/svg/`** to recolor them, so they show up as modified in Git. Restore them with `git checkout`; TODO P11 replaces it with medusa-style.
 - **App loader without validation.** Any folder with `main.py` passes. A malformed app can break the loading of others if not isolated.
