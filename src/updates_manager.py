@@ -1,11 +1,11 @@
 import os
 import pathlib
-import requests
 import shutil
 import tempfile
 import zipfile
 import json
 
+import api_client
 import exceptions
 import utils
 import paths
@@ -21,9 +21,6 @@ class UpdatesManager:
         # Attributes
         self.medusa_interface = medusa_interface
         self.platform_release_info = platform_release_info
-        # Server and database name
-        self.url_server = 'https://www.medusabci.com/api'
-        # self.url_server = 'http://localhost/api'
         # Check versions. The kernel is updated only with Platform releases
         # (uv.lock), never on its own
         self.platform_versions_info = None
@@ -40,8 +37,9 @@ class UpdatesManager:
                 utils.get_medusa_repo_releases_info(
                     depth=0, repo='medusa-platform',
                     exclude_prereleases=False)
-        except (ConnectionError, requests.exceptions.ConnectionError) as e:
-            # If there is no connection, updates are not possible
+        except (ConnectionError, api_client.WebError):
+            # No connection, or GitHub refused (utils raises ConnectionError):
+            # updates are not possible
             self.platform_versions_info = None
 
     def show_check_for_updates_dialog(self):
@@ -82,7 +80,7 @@ class UpdatesManager:
             headers = {}
             # Download zip
             progress_dialog.update_action('Downloading files...')
-            with requests.get(uri, headers=headers, stream=True) as r:
+            with api_client.get(uri, headers=headers, stream=True) as r:
                 # Download zip file and store in temp file
                 bytes_down = 0
                 total_bytes = int(r.headers['Content-Length']) \

@@ -17,6 +17,7 @@ from cryptography.fernet import Fernet
 from jinja2 import Template
 
 # INTERNAL MODULES
+import api_client
 import constants
 import exceptions
 import paths
@@ -345,9 +346,17 @@ class AppManager:
         # Get target
         target = self.release_info['version']
         target = None if target == 'Dev' else target
-        # Get latest versions
-        latest_versions = self.accounts_manager.current_session.\
-            get_medusa_latest_version_of_apps(app_ids, target)
+        # Get latest versions. Best effort: Platform works without internet,
+        # which is the normal state in many hospitals
+        try:
+            latest_versions = self.accounts_manager.current_session.\
+                get_medusa_latest_version_of_apps(app_ids, target)
+        except (api_client.Offline, api_client.TimedOut):
+            latest_versions = None
+        except api_client.WebError as e:
+            self.medusa_interface.log(
+                f"Couldn't check for app updates. {e}", style='warning')
+            latest_versions = None
         # Check for updates
         for app_id, app_info in self.apps_dict.items():
             if latest_versions is None or app_id not in latest_versions:

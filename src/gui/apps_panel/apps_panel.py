@@ -9,7 +9,6 @@ import warnings
 import os
 import queue
 import logging
-import urllib
 import webbrowser
 import fnmatch
 from logging.handlers import QueueHandler
@@ -515,16 +514,9 @@ class AppsPanelWidget(QWidget, ui_plots_panel_widget):
 
     @exceptions.error_handler(scope='general')
     def documentation_app(self, app_key):
-        response = None
-        url = f"https://medusabci.com/market/{app_key}/"
-        try:
-            response = urllib.request.urlopen(url)
-        except urllib.error.HTTPError as e:
-            dialogs.warning_dialog(
-                'There is no app with the following  id: \n %s' %
-                app_key, 'Documentation', self.theme_colors)
-        if response:
-            webbrowser.open(url)
+        # No request first: the market redirects anonymous requests to its
+        # login page (200), so a check couldn't tell a missing app anyway
+        webbrowser.open(f"https://medusabci.com/market/{app_key}/")
 
     @exceptions.error_handler(scope='general')
     def update_app(self, app_key):

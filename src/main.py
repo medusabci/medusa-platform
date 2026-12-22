@@ -12,6 +12,12 @@ if sys.platform == 'win32' and Path(sys.executable).name.lower() not in \
     import multiprocessing.popen_spawn_win32
     multiprocessing.popen_spawn_win32.WINENV = False
 
+# TLS certificates are checked against the Windows certificate store instead
+# of certifi's list, so proxies with their own certificate authority (common
+# in hospitals and universities) validate. Before any request (api_client)
+import truststore
+truststore.inject_into_ssl()
+
 from PySide6.QtWidgets import QApplication
 
 from accounts_manager import AccountsManager

@@ -1,7 +1,8 @@
 import xml.etree.ElementTree as et
-import requests
 import subprocess, os, sys, json, datetime
 import importlib.metadata
+
+import api_client
 
 
 def xml_string_to_json(xml_str, convert_numbers=False):
@@ -151,7 +152,7 @@ def get_medusa_repo_releases_info(depth, repo='medusa-platform',
     # Get MEDUSA releases
     uri = "https://api.github.com/repos/medusabci/%s/releases" % repo
     # Token
-    response = requests.get(uri)
+    response = api_client.get(uri)
     if response.status_code == 200:
         github_releases_info = response.json()
     else:

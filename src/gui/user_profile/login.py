@@ -4,8 +4,8 @@ import sys, os, json, traceback, webbrowser, pickle
 from PySide6.QtUiTools import loadUiType
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
-import requests
 # Medusa imports
+import api_client
 from gui import gui_utils
 from gui.qt_widgets import dialogs
 import exceptions
@@ -110,8 +110,8 @@ class LoginDialog(QtWidgets.QDialog, ui_main_dialog):
             msg = e.args[0] if e.args and e.args[0] else None
             self.label_error_msg.setText(msg or 'Incorrect email or password')
             self.success = False
-        except requests.exceptions.ConnectionError as e:
-            self.label_error_msg.setText('Host unreachable')
+        except api_client.WebError as e:
+            self.label_error_msg.setText(str(e))
             self.success = False
 
     @exceptions.error_handler(scope='general')

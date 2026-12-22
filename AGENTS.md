@@ -69,6 +69,8 @@ medusa-platform/
 │   │
 │   ├── accounts_manager.py       ← MEDUSA accounts on this PC, signed-in session
 │   ├── user_session.py           ← medusabci.com session (login, licences)
+│   ├── api_client.py             ← the only HTTP client: TLS always verified,
+│   │                               timeouts, WebError (TODO P16)
 │   ├── updates_manager.py        ← Platform / app updates
 │   ├── app_manager.py            ← discovery, load, package_app(),
 │   │                               install_app_bundle()  (APP CONTRACT)
@@ -158,6 +160,7 @@ The launcher, `medusa_platform.exe` in the environment's `Scripts\`, runs Python
 - PySide6 / Qt 6 (GUI).
 - `pylsl` (LSL streams).
 - `asyncio` (TCP bridge).
+- `requests` + `truststore` (medusabci.com and GitHub, through `api_client`; `truststore` makes TLS use the Windows certificate store).
 - `medusa-installer` to ship to end users; `medusa-platform-exe` for the launcher (`medusa_platform.exe`, a Python host).
 - uv, for developers (`uv sync`, `uv run`) and inside the installer.
 
@@ -249,6 +252,10 @@ The `.zip` format is not versioned or documented (see TODO P3).
   - Everything else: the semantic functions (`account_dir()`, `recordings_dir()`, `settings_dir()`…).
   - Use `pathlib`; never concatenate strings with `\` or `/`.
   - Never assume Windows outside the points where Platform interacts with the OS. They will live in `system.py` (TODO P10).
+- **HTTP only through `api_client`**, never `requests` or `urllib` directly.
+  - Certificate verification can't be turned off, and every request has a timeout. Passing `verify=` or `timeout=None` raises.
+  - Failures raise `api_client.WebError` subclasses (`Offline`, `TimedOut`, `InsecureConnection`, `ServerUnavailable`), whose `str()` is a message for the user and whose `details` are for the log.
+  - **Platform works without internet; every request is best effort.** Hospitals and labs often have no internet access. A request Platform makes on its own (update checks) must never stop or delay anything: it stays silent on `Offline` and `TimedOut`, and logs one warning on any other `WebError`. Only actions that need the server by nature (installing from the market, updates) report the error.
 - **Configs only through `config_store`.** Every config file is a JSON object with `config_version`.
   - `load()` backs an unusable file up to `.bak` and resets it to defaults.
   - `read()` is for files the user picks, and never modifies them.
@@ -280,7 +287,7 @@ Platform must NOT duplicate Kernel functionality; if something is missing, add i
 ## 7. Tests and CI
 
 - **`tests/` (pytest) covers key functions only**: those whose bugs would be silent, would destroy data, or would break every app at once.
-  - Today that is `paths`, `config_store`, `accounts_manager`, and Platform starting: `test_main_window.py` builds the main window with every panel for a test account, closes it, and fails on any error a panel reports.
+  - Today that is `paths`, `config_store`, `accounts_manager`, `api_client`, and Platform starting: `test_main_window.py` builds the main window with every panel for a test account, closes it, and fails on any error a panel reports.
   - GUI layout, dialog defaults and resource paths are left to the manual smoke test (§11).
   - Policy and planned targets: TODO P6.
 - Run: `uv run pytest tests`. `tests/conftest.py` makes every test run:
@@ -348,6 +355,7 @@ Before touching code:
    - Sign in with a test account.
    - Launch a `qt_template` app and a `unity_template` one.
    - Verify that LSL streams flow and that something gets recorded in `~\MEDUSA\Platform\<alias>\recordings\`.
+   - If the change touches start-up, sign-in, apps or anything that talks to a server, repeat it with the network off. Platform must start at once, with no errors, and an app must run and record (TODO principle 7).
    - With the launcher, Task Manager shows one "MEDUSA Platform" entry with the app nested, and no console appears.
 10. **Isolated runs:** set `MEDUSA_HOME` to an empty folder to start with no account and fresh settings, without touching `.runtime\` or your user data.
 11. **Tests and lint:** `uv run pytest tests` and `uv run ruff check` (§7). CI runs both when you push; check its result on GitHub.
